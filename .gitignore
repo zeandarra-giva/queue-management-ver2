@@ -1,0 +1,5 @@
+# Real team data lives in data/ and never goes into git (this repo is public).
+data/*
+!data/roster.example.json
+.DS_Store
+Thumbs.db
