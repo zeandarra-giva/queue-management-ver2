@@ -27,13 +27,20 @@ Scope Lite and the old QueueManager both need one person's laptop to run the ser
 | **You double-click start.bat twice** | The second one opens the copy that's already running. |
 | **The lead updates the roster** | Everyone picks it up on the next refresh. |
 | **Someone else's change** | Shows on your screen within about 5–15 seconds. The share itself can lag a few seconds. |
+| **The ServiceNow export is due** | Today's QM owner gets a reminder (see [Loading tickets](#loading-tickets-and-the-qm-reminder)). Anyone can load it, and after one load everyone's reminder clears. |
+| **The person who loaded the export logs off** | Nothing changes. The tickets and who got them are already on the share. |
 
 ## Set up (lead, once)
 
-1. Put the app on the team share, where everyone on the team can **read and write**. On the Mac, `node tools/pack.mjs` builds `dist/Scope QM/` with only what the team needs: `start.bat`, `app\` and `data\`. Copy that folder to the share. To update later, replace `start.bat` and `app\` only, never `data\`.
+1. Put the app on the team share, where everyone on the team can **read and write**. On the Mac, `node tools/pack.mjs` builds `dist/Scope QM/` with only what the team needs: `start.bat`, `app\` and `data\`. Copy that folder to the share.
 2. Copy `data\roster.example.json` to `data\roster.json` and fill in the team (SOEID, name, `Lead` or `Analyst`, active).
 3. **Coming from Scope Lite?** Copy its `data\ops.jsonl` into this `data\` folder. It is read as-is and never changed, so all history, settings, rota and queues carry over. New events go into `data\events\`.
 4. Tell the team: double-click `start.bat` in the team folder. Optional: a desktop shortcut to `start.bat`.
+5. In **Team Management**, set the Proci rota (Schedule & coverage), the queues (Queues) and the shift times and targets (Team settings).
+
+`docs/deployment.html` shows all of this as one diagram.
+
+**Updating later:** run `node tools/pack.mjs` again and copy only `start.bat` and `app\` over the team folder. **Never replace `data\`**: it holds the roster and everyone's history. Then ask everyone to reload the page (or close the window and run `start.bat` again if `server.ps1` changed). A copy still running old code can undo newer settings when it saves them, so don't leave anyone on the old version.
 
 `data\` is gitignored; real team data never goes into this repo.
 
@@ -44,6 +51,35 @@ If starting from the share is slow, copy `start.bat` and `app\` to your own disk
 ```
 start.bat -DataDir "<team folder>\data"
 ```
+
+## Loading tickets and the QM reminder
+
+- **Anyone can load the ServiceNow export**, from **Import data** in the header. The header also shows everyone how fresh the data is (Healthy, Due or Stale) and who loaded it last.
+- **Load into** is a multi-select dropdown: tick **Standard INC** and/or any active **3-Strike** queue, then drop each export in its own box. Don't load EERS or the other INC queues separately: their tickets come out of the Standard INC export (see Queues below).
+- The new tickets are handed out as soon as they load. The import writes to the loader's own file, so they can close their laptop straight after.
+- **QM owner:** today's **Proci Backup** (Weekend Support at the weekend), from the Proci rota. When the export is older than *Remind to load a new export after* (Team settings, default 45 min), the QM owner gets a **Time to upload tickets** window with a chime, on any page: *Upload CSV now*, *Later*, or *Snooze 5 / 10 / 15 min*. A banner stays on their Home and My queue until someone loads.
+- The first reminder of the day waits for the QM owner's shift to start. If the export is still not loaded one reminder period later, **everyone** is told. Nothing reminds outside shift hours.
+
+## Queues
+
+Team Management → **Queues**. Anyone on the team can add or edit a queue (**Edit** opens a window), and every change is listed under **Activity** and sent to everyone's bell.
+
+| Kind | Where its tickets come from |
+|---|---|
+| **Standard INC** | The team's incident export. Takes every INC ticket no other queue claims. Always on. |
+| **EERS** | Tickets in the Standard INC export with one of its keywords. Dedicated to the Proci Backup. |
+| **INC queue** | More queues out of the same Standard INC export: tickets with one of its **keywords** first, then tickets in its **assignment groups** (the export's `assignment_group` column). |
+| **3-Strike** | Its own regional ServiceNow view and export, worked in a time window with a cutoff. |
+
+Each queue can also have:
+
+- **Dedicated analyst and/or role** (Main Proci, Proci Backup, Weekend Support): a soft preference. They get the queue's tickets while on shift and under their limit; otherwise everyone does. Tickets handed out while they were away move to them when they're back, unless someone moved a ticket by hand. Rebalance leaves dedicated tickets alone.
+- **SLO / SLA hours**: the queue's own targets. Empty uses Team settings. P1 always uses the Critical targets.
+- **★ Priority**: its tickets are handed out first and listed first on Home.
+- **Colour tag**: the colour of its pill on Home, where the Team queue can also be filtered by queue.
+- **ServiceNow filter string** (or view): for reference. If it names an assignment group, the edit window offers to copy it into *Assignment groups*.
+
+Changing a queue's groups, priority or active state re-routes open tickets straight away. New keywords apply from the next load, because descriptions aren't stored.
 
 ## Check on the work laptop before the team switches
 
@@ -57,7 +93,7 @@ Scope Lite only needed PowerShell on the host. Scope QM needs it on **every** la
 
 ## What's in it, and what isn't
 
-**In:** Home (team queue, EERS, 3-Strike, verifying manual entries, queue health, tickets per person, today's schedule, ServiceNow export import, rebalance), My queue (my tickets, 3-Strike, my manual entries, end of day), Team Management (roster and "In queue", schedule and coverage, attendance, queues, team settings), and the Account profile.
+**In:** Home (team queue with queue filter, EERS, 3-Strike, verifying manual entries, queue health, tickets per person, today's schedule, ServiceNow export import, rebalance), My queue (my tickets, 3-Strike, my manual entries, end of day), the QM upload reminder, Team Management (**Team**: Today's BAU and the roster with "In queue"; schedule and coverage; attendance; queues; team settings), and the Account profile.
 
 **Left out** (they stay in Scope Lite): Handover, Ticket Explorer, Reports, Knowledge Base, Copilot and Suggestions. Without the Knowledge Base, "Resolved" is a plain tag here rather than "Resolve with code". Events those pages wrote in an imported `ops.jsonl` are kept and ignored.
 
@@ -67,5 +103,6 @@ Plain HTML, CSS and JS with no build step, and a PowerShell 5.1 server that uses
 
 - Run on a Mac: `pwsh app/server.ps1 -DataDir <a scratch data folder>`. Without `-DataDir` it uses `data/` next to `start.bat`.
 - Package for the team: `node tools/pack.mjs` writes `dist/Scope QM/` (`start.bat`, `app/`, and a `data/` holding only `roster.example.json`). `dist/` is gitignored.
-- Test data for a made-up roster: `node tools/make-test-data.mjs --into <scratch>/data`. This writes an old-style `ops.jsonl`, which the server merges like any other file.
+- Test data: copy a roster into the scratch folder first (`cp data/roster.example.json <scratch>/data/roster.json`, or your own), then run `node tools/make-test-data.mjs --into <scratch>/data`. It writes 13 weeks of made-up history as an old-style `ops.jsonl`, which the server merges like any other file, plus two exports to load in `<scratch>/data/demo-exports/`.
+- Two copies on one data folder on one Mac: start the second against a symlink to the same folder (the one-copy lock is keyed by the folder's path), on another port.
 - Headless check: start Chrome with `--remote-debugging-port=9333`, then run `node tools/check.mjs <url> <script.js> [shot.png] [width]`.
