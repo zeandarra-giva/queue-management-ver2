@@ -14,7 +14,7 @@ Scope Lite and the old QueueManager both need one person's laptop to run the ser
                                     data\ops.jsonl (old Scope Lite log, read-only)
 ```
 
-- `start.bat` starts a small PowerShell server that **only this computer can open** (`http://127.0.0.1:8080`). No firewall prompt, no IP address to share, nothing to install.
+- `start.bat` starts a small PowerShell server (`app\server.ps1`) that **only this computer can open** (`http://127.0.0.1:8080`). No firewall prompt, no IP address to share, nothing to install.
 - What you do (sign in, load an export, tag a ticket, log a manual entry) is appended to **your own file** in `data\events\`. **No two computers ever write the same file**, so there is no locking and nothing to corrupt over the network.
 - Every 5 seconds your copy reads everyone's files, merges them in time order and hands the log to the browser, which works out the queue exactly as Scope Lite does. Every computer sees the same files, so every computer reaches the same queue. When two people's browsers hand out the same new ticket at once, the earliest assignment wins everywhere.
 
@@ -30,7 +30,7 @@ Scope Lite and the old QueueManager both need one person's laptop to run the ser
 
 ## Set up (lead, once)
 
-1. Put this folder on the team share, where everyone on the team can **read and write**.
+1. Put the app on the team share, where everyone on the team can **read and write**. On the Mac, `node tools/pack.mjs` builds `dist/Scope QM/` with only what the team needs: `start.bat`, `app\` and `data\`. Copy that folder to the share. To update later, replace `start.bat` and `app\` only, never `data\`.
 2. Copy `data\roster.example.json` to `data\roster.json` and fill in the team (SOEID, name, `Lead` or `Analyst`, active).
 3. **Coming from Scope Lite?** Copy its `data\ops.jsonl` into this `data\` folder. It is read as-is and never changed, so all history, settings, rota and queues carry over. New events go into `data\events\`.
 4. Tell the team: double-click `start.bat` in the team folder. Optional: a desktop shortcut to `start.bat`.
@@ -39,10 +39,10 @@ Scope Lite and the old QueueManager both need one person's laptop to run the ser
 
 ### Keeping the app on your own disk (optional)
 
-If starting from the share is slow, copy the app (everything except `data\`) to your own disk and point it at the team's data folder:
+If starting from the share is slow, copy `start.bat` and `app\` to your own disk and point it at the team's data folder:
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File server.ps1 -DataDir "<team folder>\data"
+start.bat -DataDir "<team folder>\data"
 ```
 
 ## Check on the work laptop before the team switches
@@ -63,8 +63,9 @@ Scope Lite only needed PowerShell on the host. Scope QM needs it on **every** la
 
 ## For developers
 
-Plain HTML, CSS and JS with no build step, and a PowerShell 5.1 server that uses only what ships with Windows. See `docs/CONVENTIONS.md` and `CLAUDE.md`.
+Plain HTML, CSS and JS with no build step, and a PowerShell 5.1 server that uses only what ships with Windows. Everything the team runs is in `app/` (`index.html`, `css/`, `js/`, `fonts/`, `server.ps1`); `docs/`, `tools/` and these notes stay in the repo. See `docs/CONVENTIONS.md` and `CLAUDE.md`.
 
-- Run on a Mac: `pwsh server.ps1 -DataDir <a scratch data folder>`.
+- Run on a Mac: `pwsh app/server.ps1 -DataDir <a scratch data folder>`. Without `-DataDir` it uses `data/` next to `start.bat`.
+- Package for the team: `node tools/pack.mjs` writes `dist/Scope QM/` (`start.bat`, `app/`, and a `data/` holding only `roster.example.json`). `dist/` is gitignored.
 - Test data for a made-up roster: `node tools/make-test-data.mjs --into <scratch>/data`. This writes an old-style `ops.jsonl`, which the server merges like any other file.
 - Headless check: start Chrome with `--remote-debugging-port=9333`, then run `node tools/check.mjs <url> <script.js> [shot.png] [width]`.

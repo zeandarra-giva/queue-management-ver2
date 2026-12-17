@@ -12,8 +12,10 @@
 # computer folds the same log into the same queue. If your laptop is off or your wifi drops,
 # everyone else keeps working; you catch up the moment you reconnect.
 #
-#   start.bat                  normal start (data folder next to this script)
-#   server.ps1 -DataDir <path> keep the app on your own disk and point it at the team's data folder
+#   start.bat                       normal start (data folder next to start.bat)
+#   app\server.ps1 -DataDir <path>  keep the app on your own disk and point it at the team's data folder
+#
+# This script lives in app\ with the page it serves; data\ sits one level up, next to start.bat.
 
 param(
   [int]$Port = 8080,
@@ -23,7 +25,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $DataDir) { $DataDir = Join-Path $Root 'data' }
+if (-not $DataDir) { $DataDir = Join-Path (Split-Path -Parent $Root) 'data' }
 $DataDir = [System.IO.Path]::GetFullPath($DataDir)
 $EventsDir = Join-Path $DataDir 'events'
 $LegacyFile = Join-Path $DataDir 'ops.jsonl'

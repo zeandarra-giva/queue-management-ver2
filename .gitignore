@@ -1,5 +1,7 @@
 # Real team data lives in data/ and never goes into git (this repo is public).
 data/*
 !data/roster.example.json
+# Built by tools/pack.mjs for the team share.
+dist/
 .DS_Store
 Thumbs.db

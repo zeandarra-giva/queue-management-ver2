@@ -4,7 +4,7 @@ Scope Lite is the React prototype (`goated-sc-project`) rebuilt with plain HTML,
 
 ## Files and load order
 
-`index.html` loads classic `<script>` files in order (not ES modules, so it also opens straight from disk). Every file is an IIFE that reads what it needs from the global `S` and adds its exports back onto `S`.
+Paths below are under `app/`. `index.html` loads classic `<script>` files in order (not ES modules, so it also opens straight from disk). Every file is an IIFE that reads what it needs from the global `S` and adds its exports back onto `S`.
 
 ```
 js/lib/core.js          S.html, morph/render loop, events, S.ui state, overlays, widths
