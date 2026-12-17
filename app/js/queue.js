@@ -425,8 +425,10 @@
   // Handled today = tickets that became theirs today (any tag, Transferred included)
   // plus verified manual entries handled today (D12). Shown as "+N new today"; no longer
   // what distribution balances on.
-  function loadToday(soeid, now = Date.now(), tickets = view().tickets) {
-    const from = startOfDay(now)
+  function loadToday(soeid, now = Date.now(), tickets = view().tickets) { return handledSince(soeid, startOfDay(now), tickets) }
+  // Tickets handed to someone since `from` (counted on whoever has them now), plus their
+  // verified manual entries handled since then. The roster and the leaderboard both use it.
+  function handledSince(soeid, from, tickets = view().tickets) {
     const t = tickets.filter((x) => owner(x) === soeid && (x.to ? x.assignedAt : x.firstSeen) >= from).length
     const m = (qm.entries || []).filter((x) => x.by === soeid && x.status === 'Verified' && x.handledAt >= from).length
     return { total: t + m, tickets: t, manual: m }
@@ -1421,7 +1423,7 @@
   // ---------- Exports ----------
   S.queueErr = (q, list, i) => queueErr(q, list, i)
   const settingLabel = (k) => (SETTINGS.find((s) => s.key === k) || {}).label || k
-  S.queue = { settingLabel, eersKeywords, inQueueToday, givenToday, underLimit, targets, createdAt, queuedAt, queueHealth, slaPill, fmtHm, fmtWhen, soundOn, chime, SOUND_KEY, scheduledToday, waitingReason, snowHref, incLink, detailsBtn, parseCsv, readText, workingOn, strikeCount, canOverrideStrikes, dayOf, at, minutes, startOfDay, DEFAULT_QUEUES, cleanQueue, strikeCutoff, tagPill, eersPill, ownerCell, healthPills, importHealth, qmDuty, qmDutyBanner, QUEUE_COLORS, QUEUE_ROLES, kindOf, isIncKind, splitList, groupFromFilter, routeOf, qPill, dedicatedLabel, importPill, importAction, importModal, onShiftStack, handover, ticketTable, view, owner, onShift, loadToday, health, isOpen, plan, handOut, rebalancePlan, rebalancePreview, rebalance, TAGS, myTickets, teamQueue, ticketDrawer, settingsPanel, nameOf,
+  S.queue = { handledSince, settingLabel, eersKeywords, inQueueToday, givenToday, underLimit, targets, createdAt, queuedAt, queueHealth, slaPill, fmtHm, fmtWhen, soundOn, chime, SOUND_KEY, scheduledToday, waitingReason, snowHref, incLink, detailsBtn, parseCsv, readText, workingOn, strikeCount, canOverrideStrikes, dayOf, at, minutes, startOfDay, DEFAULT_QUEUES, cleanQueue, strikeCutoff, tagPill, eersPill, ownerCell, healthPills, importHealth, qmDuty, qmDutyBanner, QUEUE_COLORS, QUEUE_ROLES, kindOf, isIncKind, splitList, groupFromFilter, routeOf, qPill, dedicatedLabel, importPill, importAction, importModal, onShiftStack, handover, ticketTable, view, owner, onShift, loadToday, health, isOpen, plan, handOut, rebalancePlan, rebalancePreview, rebalance, TAGS, myTickets, teamQueue, ticketDrawer, settingsPanel, nameOf,
     _test: { parseCsv, normalise, parseWhen, eersMatch, fold, shiftWindow, rebalancePlan } }
 
   // Loading the export lives on Home; the ticket list on Queue Management → Team queue.

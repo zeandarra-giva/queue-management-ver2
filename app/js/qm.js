@@ -359,6 +359,32 @@
     return html`<div class="callout ${tone}">${icon(ic, 16)}<span>${body}</span>${action && html`<span class="spacer"></span>${action}`}</div>`
   }
 
+  // Leaderboard (lead, 2026-12-17): replaces the Handled today and Still open on me tiles, and
+  // matches the height of the Manual entries tile beside it, so no header: one cell per person.
+  // "Handled" is the roster's Handled today count: tickets handed to someone today (counted on
+  // whoever has them now), plus their verified manual entries.
+  function leaderboard(m) {
+    const Q = S.queue
+    const tickets = Q.view().tickets
+    const day = S.rota.today()
+    const rows = qm.roster.filter((x) => x.active !== false).map((x) => ({ ...x, h: Q.loadToday(x.soeid, Date.now(), tickets), open: tickets.filter((t) => Q.workingOn(t, x.soeid)).length, limit: day ? Q.inQueueToday(x, day).limit : null }))
+      .sort((a, b) => b.h.total - a.h.total || a.open - b.open || a.name.localeCompare(b.name))
+    let rank = 0
+    rows.forEach((x, i) => { if (i === 0 || x.h.total !== rows[i - 1].h.total) rank = i + 1; x.rank = rank })
+    // The bar fills toward the person's limit for today when one is set, else toward whoever
+    // has handled the most. Darker: worked (handled, no longer open on them); lighter: still open.
+    const lead = Math.max(1, ...rows.map((x) => x.h.total))
+    const pct = (n, of) => `${Math.min(100, Math.round((n / of) * 100))}%`
+    return html`<section class="card lb-card" aria-label="Leaderboard: tickets handled today">
+      <ol class="lb-list">${rows.map((x) => html`<li data-key="${x.soeid}" class="${cls('lb-cell', x.soeid === m.soeid && 'lb-me', !x.h.total && 'lb-zero')}" title="${`${x.name}: ${x.h.tickets} tickets · ${x.h.manual} verified manual today · ${x.open} still open`}">
+        <span class="lb-top"><span class="${cls('lb-rank', x.h.total && x.rank <= 3 && `r${x.rank}`)}">${x.rank}</span><span class="avatar lb-av">${S.initials(x.name)}</span></span>
+        <span class="lb-name"><span>${x.name.split(' ')[0]}${x.soeid === m.soeid ? ' (you)' : ''}</span><b>${x.h.total}${x.limit ? html`<span class="muted"> / ${x.limit}</span>` : ''}</b></span>
+        ${(() => { const of = x.limit || lead; const open = Math.min(x.open, x.h.total); return html`<span class="lb-bar" role="img" aria-label="${`${x.h.total} handled today${x.limit ? ` of a limit of ${x.limit}` : ''}, ${x.open} still open`}"><span class="lb-done" style="${`width:${pct(x.h.total - open, of)}`}"></span><span class="lb-open" style="${`width:${pct(open, of)}`}"></span></span>` })()}
+        <span class="lb-cap muted">${[x.h.total ? `${x.open} open` : '', x.limit ? 'limit set' : ''].filter(Boolean).join(' · ')}</span>
+      </li>`)}</ol>
+    </section>`
+  }
+
   S.pages.qm = function qmPage() {
     const u = page()
     if (location.protocol === 'file:') return notice('warn', 'info', html`<b>My queue works on real team data, so it needs its window.</b> Close this tab and double-click <span class="code-chip">start.bat</span> in the team folder.`)
@@ -374,14 +400,12 @@
     drawers(m)
     const Q = S.queue
     const myOpen = Q.view().tickets.filter((t) => Q.workingOn(t, m.soeid)).length
-    const handled = Q.loadToday(m.soeid)
 
     return html`
       ${qm.error && notice('crit', 'alert', qm.error, html`<button class="btn sm" data-click="qm.reload">${icon('refresh', 14)}Retry</button>`)}
       ${Q.qmDutyBanner(m)}
-      <div class="grid g-kpi">
-        ${S.kpi({ label: 'Handled today', icon: 'check', tone: 'good', value: handled.total, foot: `${handled.tickets} tickets · ${handled.manual} verified manual` })}
-        ${S.kpi({ label: 'Still open on me', icon: 'clock', tone: 'sky', value: myOpen, foot: 'Still to work (On Hold ones wait on the user)', extra: { 'data-click': 'qm.tab', 'data-v': 'tickets', style: 'cursor:pointer' } })}
+      <div class="grid qm-top">
+        ${leaderboard(m)}
         ${S.kpi({ label: 'Manual entries verified', icon: 'shield', tone: 'navy', value: mine.filter((x) => verifiedAt(x) >= from).length, foot: `This month · ${mine.filter((x) => x.status === 'Pending').length} waiting for a lead` })}
       </div>
       ${S.tabs([
