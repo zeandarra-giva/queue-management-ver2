@@ -80,7 +80,9 @@
   // ---------- Hand-out ----------
   // Pure: the window's waiting tickets go one by one to whoever has the fewest tickets today
   // (INC received today + verified manual + 3-Strike given today). Ties: name.
-  function plan(rows, day, now, override = false) {
+  // The queue's dedicated analyst or role comes first when on shift and under their limit
+  // (a soft preference, lead 2026-12-17); otherwise everyone, as before.
+  function plan(rows, day, now, override = false, q = null) {
     const people = Q().scheduledToday(now)
     const v = Q().view()
     const counts = new Map(people.map((p) => [p.soeid, Q().loadToday(p.soeid, now, v.tickets).total]))
@@ -88,16 +90,20 @@
     const list = []
     const extra = new Map() // given in this batch, for each person's daily limit (Team roster → In queue)
     for (const r of rows.filter((x) => x.status === 'waiting' || (override && x.status === 'unhanded'))) {
-      const who = people.filter((p) => Q().underLimit(p, extra.get(p.soeid) || 0, now)).sort((a, b) => counts.get(a.soeid) - counts.get(b.soeid) || a.person.name.localeCompare(b.person.name))[0]
+      const fewest = (list) => list.filter((p) => Q().underLimit(p, extra.get(p.soeid) || 0, now)).sort((a, b) => counts.get(a.soeid) - counts.get(b.soeid) || a.person.name.localeCompare(b.person.name))[0]
+      const byName = q && q.dedicatedTo ? people.filter((p) => p.soeid === q.dedicatedTo) : []
+      const pref = byName.length ? byName : q && q.dedicatedRole ? people.filter((p) => p.duty === q.dedicatedRole) : []
+      const mine = pref.length ? fewest(pref) : null
+      const who = mine || fewest(people)
       if (!who) break
-      list.push({ n: r.t.n, to: who.soeid, reason: `${override ? 'Handed out by hand' : 'Window open'}: fewest tickets today (${counts.get(who.soeid)}, INC + 3-Strike) of ${people.length} scheduled` })
+      list.push({ n: r.t.n, to: who.soeid, reason: mine ? `${override ? 'Handed out by hand' : 'Window open'}: ${q.name} → ${Q().dedicatedLabel(q)}` : `${override ? 'Handed out by hand' : 'Window open'}: fewest tickets today (${counts.get(who.soeid)}, INC + 3-Strike) of ${people.length} scheduled` })
       counts.set(who.soeid, counts.get(who.soeid) + 1); extra.set(who.soeid, (extra.get(who.soeid) || 0) + 1)
     }
     return { list, people }
   }
   async function handOut(q, day, override = false) {
     const now = Date.now()
-    const p = plan(windowRows(q, day, now), day, now, override)
+    const p = plan(windowRows(q, day, now), day, now, override, q)
     if (p.list.length) await qm.send({ type: 'strikeAssign', day, queue: q.id, override, list: p.list })
     return p
   }

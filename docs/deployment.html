@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scope QM: how it reaches the team</title>
+<style>
+  :root {
+    --ink: #1c1d1f; --muted: #5f6368; --line: #d5d7db; --bg: #f6f6f4; --card: #fff;
+    --accent: #2f6fde; --accent-soft: #e8f0fd; --warn: #b4441b; --warn-soft: #fbeee8; --ok: #1f7a4a;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1240px; margin: 0 auto; padding: 32px 24px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #f0f1f3; padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+
+  /* ---- Main flow: three places, two hand-offs ---- */
+  .flow { display: grid; grid-template-columns: 1fr 150px 1.15fr 150px 1fr; align-items: stretch; }
+  .place { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  .place h2 { font-size: 15px; margin: 0; display: flex; align-items: center; gap: 8px; }
+  .num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 600; flex: none; }
+  .who { color: var(--muted); font-size: 12.5px; margin-top: -8px; }
+  .step { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fafafa; }
+  .step b { display: block; margin-bottom: 2px; }
+  .down { text-align: center; color: var(--muted); line-height: 1; margin: -6px 0; }
+
+  .tree { font-family: var(--mono); font-size: 12.5px; line-height: 1.75; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fafafa; }
+  .tree .d { font-weight: 600; }
+  .tree .c { color: var(--muted); font-family: system-ui, sans-serif; font-size: 12px; }
+  .tree .i1 { padding-left: 18px; } .tree .i2 { padding-left: 36px; } .tree .i3 { padding-left: 54px; }
+  .tag { display: inline-block; font-family: system-ui, sans-serif; font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; margin-left: 4px; vertical-align: 1px; }
+  .tag.lead { background: var(--accent-soft); color: var(--accent); }
+  .tag.auto { background: #e7f4ec; color: var(--ok); }
+  .tag.never { background: var(--warn-soft); color: var(--warn); }
+
+  .hand { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 10px; gap: 8px; text-align: center; font-size: 12.5px; }
+  .arrow { width: 100%; height: 2px; background: var(--accent); position: relative; }
+  .arrow::after { content: ""; position: absolute; right: -1px; top: -5px; border: 6px solid transparent; border-left: 9px solid var(--accent); border-right: 0; }
+  .arrow.both::before { content: ""; position: absolute; left: -1px; top: -5px; border: 6px solid transparent; border-right: 9px solid var(--accent); border-left: 0; }
+  .hand .lbl { font-weight: 600; }
+  .hand .small { color: var(--muted); }
+
+  .laptop { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fafafa; }
+  .laptop .t { font-weight: 600; display: flex; justify-content: space-between; }
+  .laptop .t span { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .laptop ol { margin: 6px 0 0; padding-left: 18px; }
+  .laptop li { margin: 2px 0; }
+  .io { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin-top: 8px; font-size: 12.5px; }
+  .io .w { color: var(--warn); font-weight: 600; } .io .r { color: var(--ok); font-weight: 600; }
+
+  /* ---- Update loop ---- */
+  .band { margin-top: 28px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .band h2 { font-size: 15px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  .chain { display: grid; grid-template-columns: repeat(5, 1fr); gap: 28px; position: relative; }
+  .chain .step { position: relative; }
+  .chain .step:not(:last-child)::after { content: "→"; position: absolute; right: -22px; top: 50%; transform: translateY(-50%); color: var(--accent); font-size: 18px; }
+  .chain .step.stop { border-color: var(--warn); background: var(--warn-soft); }
+
+  /* ---- Facts ---- */
+  .facts { margin-top: 28px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .facts .band { margin: 0; }
+  .facts ul { margin: 0; padding-left: 18px; }
+  .facts li { margin: 5px 0; }
+  .facts .k { font-weight: 600; }
+
+  @media (max-width: 1000px) {
+    .flow { grid-template-columns: 1fr; }
+    .hand { padding: 14px 0; }
+    .arrow { width: 2px; height: 36px; }
+    .arrow::after { right: -5px; top: auto; bottom: -1px; border: 6px solid transparent; border-top: 9px solid var(--accent); border-bottom: 0; }
+    .arrow.both::before { left: -5px; top: -1px; border: 6px solid transparent; border-bottom: 9px solid var(--accent); border-top: 0; }
+    .chain, .facts { grid-template-columns: 1fr; }
+    .chain .step:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -24px; transform: none; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Scope QM: how it reaches the team</h1>
+  <p class="sub">There is no server to deploy. You copy a folder to the team share, and every person runs their own copy from it. The share is the only thing they have in common.</p>
+
+  <!-- ================= Main flow ================= -->
+  <div class="flow">
+
+    <!-- 1. Mac -->
+    <section class="place">
+      <h2><span class="num">1</span> Your Mac</h2>
+      <div class="who">You, the developer. Once per release.</div>
+      <div class="step"><b>The repo</b>Code, docs, tools, notes. The team never sees most of this.</div>
+      <div class="down">↓</div>
+      <div class="step"><b>Run <code>node tools/pack.mjs</code></b>Copies only what the team needs. Nothing is compiled.</div>
+      <div class="down">↓</div>
+      <div class="tree">
+        <div class="d">dist/Scope QM/</div>
+        <div class="i1">start.bat</div>
+        <div class="i1">app/</div>
+        <div class="i1">data/roster.example.json</div>
+      </div>
+    </section>
+
+    <!-- hand-off 1 -->
+    <div class="hand">
+      <div class="lbl">Copy the folder</div>
+      <div class="arrow"></div>
+      <div class="small">First time: copy all of it.<br>Later: <b>start.bat</b> and <b>app\</b> only.</div>
+    </div>
+
+    <!-- 2. Share -->
+    <section class="place">
+      <h2><span class="num">2</span> Team folder on the share</h2>
+      <div class="who">One network folder. Everyone on the team must be able to <b>read and write</b> it.</div>
+      <div class="tree">
+        <div class="d">Scope QM\</div>
+        <div class="i1">start.bat <span class="c">the only thing people double-click</span></div>
+        <div class="i1 d">app\ <span class="tag never">don't touch</span></div>
+        <div class="i2 c">page, scripts, fonts, server.ps1</div>
+        <div class="i1 d">data\ <span class="tag never">never replace</span></div>
+        <div class="i2">roster.json <span class="tag lead">lead edits</span></div>
+        <div class="i3 c">copy roster.example.json, fill in SOEID, name, Lead/Analyst</div>
+        <div class="i2">ops.jsonl <span class="c">optional: old Scope Lite log, read-only</span></div>
+        <div class="i2 d">events\ <span class="tag auto">created automatically</span></div>
+        <div class="i3">alice-LAPTOP1.jsonl</div>
+        <div class="i3">bob-LAPTOP2.jsonl</div>
+        <div class="i3 c">one file per person per computer</div>
+      </div>
+    </section>
+
+    <!-- hand-off 2 -->
+    <div class="hand">
+      <div class="lbl">Every 5 seconds</div>
+      <div class="arrow both"></div>
+      <div class="small">Each laptop <b>writes</b> its own file and <b>reads</b> all the files.</div>
+    </div>
+
+    <!-- 3. Laptops -->
+    <section class="place">
+      <h2><span class="num">3</span> Each person's laptop</h2>
+      <div class="who">Everyone, every day. Nothing to install, no admin rights.</div>
+      <div class="laptop">
+        <div class="t">Alice's laptop <span>same for everyone</span></div>
+        <ol>
+          <li>Double-click <b>start.bat</b> on the share.</li>
+          <li>A small window opens: PowerShell serving the app at <code>127.0.0.1:8080</code>. Only this computer can open it.</li>
+          <li>The browser opens the app. Sign in from the roster.</li>
+          <li>When you're done, close the window.</li>
+        </ol>
+        <div class="io">
+          <span class="w">writes</span><span>only <code>events\alice-LAPTOP1.jsonl</code></span>
+          <span class="r">reads</span><span>every file in <code>events\</code> + <code>ops.jsonl</code></span>
+        </div>
+      </div>
+      <div class="laptop">
+        <div class="t">Bob's laptop</div>
+        <div class="io">
+          <span class="w">writes</span><span>only <code>events\bob-LAPTOP2.jsonl</code></span>
+          <span class="r">reads</span><span>the same files, so Bob sees the same queue</span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ================= Updating ================= -->
+  <section class="band">
+    <h2><span class="num">↻</span> Shipping an update later</h2>
+    <div class="chain">
+      <div class="step"><b>Change the code</b>on your Mac, in <code>app/</code>. Test with two copies on a scratch data folder.</div>
+      <div class="step"><b>Commit and push</b>so the repo matches what you're about to ship.</div>
+      <div class="step"><b><code>node tools/pack.mjs</code></b>rebuilds <code>dist/Scope QM/</code> from scratch.</div>
+      <div class="step stop"><b>Copy over the share</b><code>start.bat</code> + <code>app\</code> only.<br><b>Never copy <code>data\</code>.</b> It would wipe the roster and everyone's history.</div>
+      <div class="step"><b>Team picks it up</b>Page changes: reload the browser.<br>Server changes: close the window, double-click <code>start.bat</code> again.</div>
+    </div>
+  </section>
+
+  <!-- ================= Facts ================= -->
+  <div class="facts">
+    <section class="band">
+      <h2>First-time setup (lead, once)</h2>
+      <ul>
+        <li>Run <code>node tools/pack.mjs</code>, then copy <code>dist/Scope QM/</code> to the share.</li>
+        <li>In <code>data\</code>, copy <code>roster.example.json</code> to <code>roster.json</code> and fill in the team.</li>
+        <li>Coming from Scope Lite? Put its <code>ops.jsonl</code> in <code>data\</code>. All history carries over.</li>
+        <li>Tell the team the folder's location. Optional: a desktop shortcut to <code>start.bat</code>.</li>
+      </ul>
+    </section>
+    <section class="band">
+      <h2>Check on one work laptop before go-live</h2>
+      <ul>
+        <li><code>start.bat</code> runs and the app opens.</li>
+        <li>It can <span class="k">create files</span> in <code>data\events\</code>, not only read.</li>
+        <li>Two laptops at once: tag a ticket on one, see it on the other within ~15 s.</li>
+        <li>Locked-down laptop: <code>$ExecutionContext.SessionState.LanguageMode</code> prints <code>FullLanguage</code>.</li>
+      </ul>
+    </section>
+    <section class="band">
+      <h2>What happens when…</h2>
+      <ul>
+        <li><span class="k">A laptop is off:</span> nobody notices. There's no host.</li>
+        <li><span class="k">Wifi or VPN drops:</span> the header says offline and changes don't save. It catches up when the share is back.</li>
+        <li><span class="k">The lead edits roster.json:</span> everyone picks it up on the next refresh.</li>
+        <li><span class="k">Someone double-clicks start.bat twice:</span> it opens the copy that's already running.</li>
+      </ul>
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -14,7 +14,7 @@
     const expiring = state.vault.filter((v) => v.expiresAt != null && v.expiresAt - state.now <= v.reminderDays * DAY).length
     return html`
       ${S.tabs([
-        { id: 'roster', label: 'Roster & access', icon: 'team', count: live ? S.qm.roster.filter((p) => p.active !== false).length : state.analysts.length },
+        { id: 'roster', label: 'Team', icon: 'team', count: live ? S.qm.roster.filter((p) => p.active !== false).length : state.analysts.length },
         { id: 'schedule', label: 'Schedule & coverage', icon: 'cal' },
         { id: 'attendance', label: 'Attendance', icon: 'clock' },
         // Hidden on real data: Scope doesn't store secrets (vault decision D7).

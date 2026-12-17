@@ -74,21 +74,66 @@
     // EERS (lead, 2026-12-02): not a separate export but the INC tickets whose short
     // description or description has one of its keywords. They go to the Proci Backup.
     // Inactive = no ticket is tagged EERS on the next loads.
-    { id: 'eers', kind: 'eers', name: 'EERS', view: '', start: '', end: '', cutoff: 0, active: true, keywords: 'EERS, #EERS' },
+    { id: 'eers', kind: 'eers', name: 'EERS', view: '', start: '', end: '', cutoff: 0, active: true, keywords: 'EERS, #EERS', dedicatedRole: 'PROCI_BACKUP' },
     { id: 'strike-nam', kind: 'strike', name: 'NAM & LATAM', view: 'NAM - 3 Strike (2 Hours)', start: '06:00', end: '08:00', cutoff: 30, active: true },
     { id: 'strike-apac-xin', kind: 'strike', name: 'APAC (excl. India)', view: 'APAC (Excluding India) - 3 Strike (2 Hours)', start: '08:00', end: '11:30', cutoff: 30, active: true },
     { id: 'strike-apac', kind: 'strike', name: 'APAC (incl. India)', view: 'APAC - 3 Strike (2 Hours)', start: '11:30', end: '16:00', cutoff: 30, active: true },
   ]
   const TIME_RE = /^\d{2}:\d{2}$/
+  // Queue settings like QueueManager's (lead, 2026-12-17). Kinds, from the id:
+  //  inc     the Standard INC queue: one, always on, takes every INC ticket no other queue claims
+  //  eers    the INC tickets matching its keywords (normalise tags them EERS)
+  //  group   (ids grp-…) more INC queues, from the same Standard INC export: a ticket goes to
+  //          the first one whose keywords match, else whose assignment group it is in
+  //  strike  a regional 3-Strike view: its own export, worked in a window
+  // Every queue can have a dedicated analyst and/or role (a soft preference: falls back to
+  // everyone else when they're not on shift or are at their limit) and a colour tag. INC
+  // queues (inc, eers, group) also have SLO/SLA hours ('' = Team settings' targets) and a
+  // priority flag (their tickets are handed out first). view is the ServiceNow filter string
+  // or view the export is made from, for reference.
+  const QUEUE_COLORS = { blue: '#2f6fde', teal: '#0f8a86', green: '#2e8540', amber: '#c27c0e', red: '#c2362f', pink: '#c2408a', purple: '#7a4fd0', slate: '#5f6b7a' }
+  const QUEUE_ROLES = [['MAIN_PROCI', 'Main Proci'], ['PROCI_BACKUP', 'Proci Backup (QM)'], ['WEEKEND_SUPPORT', 'Weekend Support']]
+  const kindOf = (id) => (id === 'inc' ? 'inc' : id === 'eers' ? 'eers' : /^grp-/.test(id) ? 'group' : 'strike')
+  const isIncKind = (k) => k === 'inc' || k === 'eers' || k === 'group'
+  const hoursOrBlank = (x) => (x === '' || x == null || isNaN(Number(x)) || Number(x) <= 0 ? '' : Math.round(Number(x) * 100) / 100)
+  const splitList = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean)
   function cleanQueue(q) {
     if (!q || typeof q !== 'object' || !/^[a-z0-9-]{2,40}$/.test(q.id || '')) return null
-    const kind = q.id === 'inc' ? 'inc' : q.id === 'eers' ? 'eers' : 'strike'
-    const out = { id: q.id, kind, name: String(q.name || '').trim().slice(0, 60), view: String(q.view || '').trim().slice(0, 120), start: String(q.start || ''), end: String(q.end || ''), cutoff: Math.max(0, Number(q.cutoff) || 0), active: kind === 'inc' || q.active !== false }
-    if (kind === 'eers') { out.keywords = String(q.keywords || '').trim().slice(0, 300); out.view = ''; out.start = ''; out.end = ''; out.cutoff = 0 }
+    const kind = kindOf(q.id)
+    const out = { id: q.id, kind, name: String(q.name || '').trim().slice(0, 60), view: String(q.view || '').trim().slice(0, 400), start: String(q.start || ''), end: String(q.end || ''), cutoff: Math.max(0, Number(q.cutoff) || 0), active: kind === 'inc' || q.active !== false }
+    out.dedicatedTo = /^[A-Za-z0-9_.-]{1,40}$/.test(q.dedicatedTo || '') ? q.dedicatedTo : ''
+    // EERS saved before roles existed went to the Proci Backup: keep that.
+    const role = q.dedicatedRole === undefined && kind === 'eers' ? 'PROCI_BACKUP' : q.dedicatedRole
+    out.dedicatedRole = QUEUE_ROLES.some(([k]) => k === role) ? role : ''
+    out.color = QUEUE_COLORS[q.color] ? q.color : ''
+    if (isIncKind(kind)) { out.slo = hoursOrBlank(q.slo); out.sla = hoursOrBlank(q.sla); out.priority = q.priority === true }
+    if (kind === 'eers' || kind === 'group') out.keywords = String(q.keywords || '').trim().slice(0, 300)
+    if (kind === 'group') out.groups = String(q.groups || '').trim().slice(0, 400)
+    if (kind !== 'strike') { out.start = ''; out.end = ''; out.cutoff = 0 }
     if (!out.name) return null
     if (kind === 'strike' && !(TIME_RE.test(out.start) && TIME_RE.test(out.end) && out.start < out.end)) return null
     return out
   }
+  // Which INC queue a ticket is in (lead, 2026-12-17): EERS when it matched EERS's keywords;
+  // else the group queue whose keywords it matched when it was loaded (kq); else the first
+  // group queue (priority ones first) with its assignment group; else Standard INC.
+  // Inactive queues claim nothing.
+  function routeOf(t, queues) {
+    const act = queues.filter((q) => q.active)
+    if (t.eers && act.some((q) => q.kind === 'eers')) return 'eers'
+    if (t.kq && act.some((q) => q.id === t.kq && q.kind === 'group')) return t.kq
+    const g = String(t.group || '').trim().toLowerCase()
+    if (g) {
+      const grp = act.filter((q) => q.kind === 'group').sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0))
+        .find((q) => splitList(q.groups).some((x) => x.toLowerCase() === g))
+      if (grp) return grp.id
+    }
+    return 'inc'
+  }
+  // The group queues whose keywords a load checks, in the order they win.
+  const keywordQueues = (queues) => queues.filter((q) => q.active && q.kind === 'group' && splitList(q.keywords).length).sort((a, b) => (b.priority ? 1 : 0) - (a.priority ? 1 : 0))
+  // The assignment group a ServiceNow filter names, to fill in "Assignment groups".
+  const groupFromFilter = (f) => { const m = String(f || '').match(/assignment_group\.name(?:=|LIKE|STARTSWITH)([^^]+)/i); return m ? m[1].trim() : '' }
 
   // ---------- Fold ----------
   // Memoised on the loaded log: every render reads the same folded view.
@@ -174,11 +219,11 @@
           imp.rows++; imp.ns.push(r.n)
           let t = tickets.get(r.n)
           if (!t) {
-            t = { ...r, eers: strikeQ ? '' : r.eers, firstSeen: ev.at, incSeen: strikeQ ? null : ev.at, importId: e.importId, lastImport: strikeQ ? null : e.importId, lastQueue: strikeQ ? null : qid, to: null, assignedAt: null, reason: '', assignedBy: null, tag: 'Assigned', tagAt: null, tagBy: null, notes: [], history: [], opens: [], sk: [] }
+            t = { ...r, eers: strikeQ ? '' : r.eers, kq: strikeQ ? '' : (r.kq || ''), firstSeen: ev.at, incSeen: strikeQ ? null : ev.at, importId: e.importId, lastImport: strikeQ ? null : e.importId, lastQueue: strikeQ ? null : qid, to: null, assignedAt: null, reason: '', assignedBy: null, tag: 'Assigned', tagAt: null, tagBy: null, notes: [], history: [], opens: [], sk: [] }
             tickets.set(r.n, t)
             imp.added++
           } else {
-            if ((r.updated || 0) > (t.updated || 0)) { const keep = t.eers; Object.assign(t, r); if (strikeQ) t.eers = keep; imp.updated++ } else if (!strikeQ) { t.eers = r.eers; t.sn = r.sn } // keywords may have changed
+            if ((r.updated || 0) > (t.updated || 0)) { const keep = t.eers; const keepK = t.kq; Object.assign(t, r); if (strikeQ) { t.eers = keep; t.kq = keepK } else t.kq = r.kq || ''; imp.updated++ } else if (!strikeQ) { t.eers = r.eers; t.kq = r.kq || ''; t.sn = r.sn } // keywords may have changed
             if (!strikeQ) { t.lastImport = e.importId; t.lastQueue = qid; if (!t.incSeen) t.incSeen = ev.at }
           }
         }
@@ -289,6 +334,8 @@
     }
     // Never saved from the Queues tab: the EERS queue takes the keywords from the old Team setting.
     if (!queuesBy) queues = queues.map((q) => (q.kind === 'eers' ? { ...q, keywords: String(settings.eersKeywords || q.keywords) } : q))
+    // Each INC ticket's queue under today's queue settings (a change re-routes open tickets).
+    for (const t of tickets.values()) t.qid = t.incSeen ? routeOf(t, queues) : null
     return { settings, settingsLog, queues, queuesBy, queuesLog, inQueue, presence, tickets: [...tickets.values()], ticketMap: tickets, imports: [...imports.values()], latest, undone, codes: [...codes.values()].sort((a, b) => a.code.localeCompare(b.code)) }
   }
   function view() {
@@ -344,7 +391,7 @@
   // Is this person in today's hand-out? (Team roster → In queue, lead 2026-11-27.)
   //  - On leave: never.
   //  - Signing in puts them in automatically.
-  //  - Anyone on the roster can switch anyone in or out in Team Management → Roster → In
+  //  - Anyone on the roster can switch anyone in or out in Team Management → Team → In
   //    queue, signed in or not (lead, 2026-12-02; before, leads and the day's Proci only,
   //    and signed-in people were locked in). Whichever came last wins: a switch made after
   //    their first sign-in today holds (reloading or editing today's shift doesn't undo it);
@@ -387,10 +434,24 @@
 
   // ---------- Health ----------
   // Which SLO/SLA a ticket is held to: critical (P1), else EERS, else regular INC.
+  // SLO/SLA: Critical (P1) first, then the ticket's queue's own hours when it has them, else
+  // Team settings (EERS or regular INC).
   function targets(t, s) {
     const k = t.p === 1 ? 'crit' : t.eers ? 'eers' : 'inc'
-    return { kind: { crit: 'Critical', eers: 'EERS', inc: 'Regular INC' }[k], slo: Number(s[`${k}.sloHours`]) * HOUR, sla: Number(s[`${k}.slaHours`]) * HOUR }
+    const q = k !== 'crit' && t.qid && memo.v ? memo.v.queues.find((x) => x.id === t.qid) : null
+    const slo = q && q.slo !== '' && q.slo != null ? Number(q.slo) : Number(s[`${k}.sloHours`])
+    const sla = q && q.sla !== '' && q.sla != null ? Number(q.sla) : Number(s[`${k}.slaHours`])
+    return { kind: q && (q.slo !== '' || q.sla !== '') ? q.name : { crit: 'Critical', eers: 'EERS', inc: 'Regular INC' }[k], slo: slo * HOUR, sla: sla * HOUR }
   }
+  // A queue's dedicated people among those who can take tickets: the analyst, else whoever
+  // holds the role today. Empty = no preference, or nobody of theirs on shift.
+  function dedicated(q, pool) {
+    if (!q) return []
+    if (q.dedicatedTo) { const p = pool.filter((x) => x.soeid === q.dedicatedTo); if (p.length) return p }
+    return q.dedicatedRole ? pool.filter((x) => x.duty === q.dedicatedRole) : []
+  }
+  const dedicatedLabel = (q) => (q.dedicatedTo ? nameOf(q.dedicatedTo) : '') + (q.dedicatedTo && q.dedicatedRole ? ', then ' : '') + (q.dedicatedRole ? (QUEUE_ROLES.find(([k]) => k === q.dedicatedRole) || [, q.dedicatedRole])[1] : '')
+  const queueMap = (queues) => { const m = new Map(queues.map((q) => [q.id, q])); return (t) => m.get(t.qid) || m.get('inc') }
   function health(t, s, now = Date.now()) {
     const { slo, sla } = targets(t, s)
     const untouched = now - (t.updated || t.opened || now)
@@ -416,30 +477,35 @@
 
   // ---------- Automatic assignment (D15) ----------
   // Pure: given the folded tickets, who's scheduled today and the settings, decide who gets what.
-  function plan({ tickets, people, settings, now, load }) {
+  function plan({ tickets, people, settings, now, load, queues = view().queues }) {
     const pool = people.filter((p) => now < p.w.cutoff)
+    const qOf = queueMap(queues)
     const counts = new Map(pool.map((p) => [p.soeid, load(p.soeid)]))
     const last = new Map() // tie-break: whoever got a ticket least recently in this batch
     // Shared out: every ticket Scope hasn't given to anyone yet, whatever ServiceNow's
     // "assigned to" says (lead, 2026-11-19).
+    // Priority queues' tickets first (lead, 2026-12-17), then by priority and age.
     const todo = tickets.filter((t) => t.inLatest && !t.to && !owner(t) && t.tag === 'Assigned')
-      .sort((a, b) => (a.p || 9) - (b.p || 9) || (a.opened || 0) - (b.opened || 0))
+      .sort((a, b) => (qOf(b).priority ? 1 : 0) - (qOf(a).priority ? 1 : 0) || (a.p || 9) - (b.p || 9) || (a.opened || 0) - (b.opened || 0))
     const regular = pool.filter((p) => (p.duty !== 'MAIN_PROCI' || settings['pool.mainProci'] !== false) && (p.duty !== 'PROCI_BACKUP' || settings['pool.backup'] !== false))
-    const backups = pool.filter((p) => p.duty === 'PROCI_BACKUP')
     const extra = new Map() // given in this batch, for the daily limit
     const pick = (list) => list.filter((p) => underLimit(p, extra.get(p.soeid) || 0, now)).sort((a, b) => counts.get(a.soeid) - counts.get(b.soeid) || (last.get(a.soeid) || 0) - (last.get(b.soeid) || 0) || a.person.name.localeCompare(b.person.name))[0]
     const out = []
     const left = []
     let i = 0
     for (const t of todo) {
+      // The ticket's queue first: its dedicated analyst or role (soft: under their limit and
+      // on shift), else everyone. EERS is dedicated to the Proci Backup unless changed.
       let who; let why
-      if (t.eers && backups.length) {
-        who = pick(backups)
-        why = `EERS (${t.eers}) → Proci Backup, who had ${counts.get(who.soeid)} open`
-      } else {
+      const q = qOf(t)
+      const pref = dedicated(q, pool)
+      const via = t.eers ? `EERS (${t.eers})` : q.id !== 'inc' ? `${q.name}${t.kw && t.kq === q.id ? ` (${t.kw})` : ''}` : ''
+      if (pref.length) who = pick(pref)
+      if (who) why = `${via || q.name} → ${dedicatedLabel(q)}, who had ${counts.get(who.soeid)} open`
+      else {
         const list = regular.length ? regular : pool
         who = pick(list)
-        if (who) why = `${t.eers ? `EERS (${t.eers}), but no Proci Backup on shift. ` : ''}Fewest open tickets (${counts.get(who.soeid)}) of ${list.length} on shift`
+        if (who) why = `${via ? `${via}. ` : ''}${(q.dedicatedTo || q.dedicatedRole) ? `${dedicatedLabel(q)} not available. ` : ''}Fewest open tickets (${counts.get(who.soeid)}) of ${list.length} on shift`
       }
       if (!who) { left.push(t); continue }
       if (t.sn) { const m = snMember(t); if (!m || m.soeid !== who.soeid) why += m ? `. In ServiceNow it's with ${m.name}: reassign it there` : '. In ServiceNow it\'s assigned to someone not on the active team: reassign it there' }
@@ -470,36 +536,40 @@
   // EERS tickets only move to a Proci Backup.
   // untouchedOnly (the automatic even-out): also skip any ticket updated in ServiceNow since
   // Scope gave it out, so a ticket someone has started on stays with them.
-  function rebalancePlan({ tickets, people, now, load, untouchedOnly = false }) {
+  function rebalancePlan({ tickets, people, now, load, untouchedOnly = false, queues = view().queues }) {
     const pool = people.filter((p) => now < p.w.cutoff)
     const inPool = new Set(pool.map((p) => p.soeid))
     const counts = new Map(pool.map((p) => [p.soeid, load(p.soeid)]))
-    const backups = pool.filter((p) => p.duty === 'PROCI_BACKUP')
+    const qOf = queueMap(queues)
+    const prefOf = (t) => dedicated(qOf(t), pool) // a queue's dedicated people on shift (EERS: the Proci Backup)
+    const isDedicated = (t) => { const q = qOf(t); return !!(q.dedicatedTo || q.dedicatedRole) }
     const movable = tickets.filter((t) => t.inLatest && t.to && t.tag === 'Assigned' && (!untouchedOnly || (t.updated || 0) <= (t.assignedAt || 0)))
     const got = new Map()
     const open = (p) => underLimit(p, got.get(p.soeid) || 0, now)
     const least = (list) => list.filter(open).sort((a, b) => counts.get(a.soeid) - counts.get(b.soeid) || a.person.name.localeCompare(b.person.name))[0]
     const moves = []
     for (const t of movable.filter((x) => !inPool.has(x.to))) {
-      const who = least(t.eers && backups.length ? backups : pool)
+      const pref = prefOf(t)
+      const who = least(pref.length ? pref : pool)
       if (!who) break
       moves.push({ n: t.n, from: t.to, to: who.soeid, reason: `Rebalanced: ${nameOf(t.to)} no longer gets tickets; ${who.person.name} had the fewest open (${counts.get(who.soeid)})` })
       counts.set(who.soeid, counts.get(who.soeid) + 1); got.set(who.soeid, (got.get(who.soeid) || 0) + 1)
     }
-    // EERS belongs with the Proci Backup (lead, 2026-12-02). One handed out while no Backup was
-    // in the queue (or moved to the only person switched on first) goes to the Backup as soon as
-    // one is in, unless someone moved it there by hand ("Moved by …"), which stays.
+    // A dedicated queue's tickets belong with its people (EERS with the Proci Backup, lead
+    // 2026-12-02; any queue's dedicated analyst or role, 2026-12-17). One handed out while none
+    // of them was in the queue goes to them as soon as one is in, unless someone moved it by
+    // hand ("Moved by …"), which stays.
     const handMoved = (t) => { const a = [...t.history].reverse().find((h) => h.kind === 'assign'); return !!a && /^Moved by /.test(a.note || '') }
-    const backupIds = new Set(backups.map((p) => p.soeid))
-    if (backups.length) {
-      for (const t of movable.filter((x) => x.eers && !backupIds.has(x.to) && !moves.some((m) => m.n === x.n) && !handMoved(x))) {
-        const who = least(backups)
-        if (!who) break
-        const from = t.to
-        moves.push({ n: t.n, from, to: who.soeid, reason: `EERS goes to the Proci Backup: moved from ${nameOf(from)} to ${who.person.name}` })
-        if (counts.has(from)) counts.set(from, counts.get(from) - 1)
-        counts.set(who.soeid, counts.get(who.soeid) + 1); got.set(who.soeid, (got.get(who.soeid) || 0) + 1)
-      }
+    for (const t of movable.filter((x) => isDedicated(x) && !moves.some((m) => m.n === x.n) && !handMoved(x))) {
+      const pref = prefOf(t)
+      if (!pref.length || pref.some((p) => p.soeid === t.to)) continue
+      const who = least(pref)
+      if (!who) continue
+      const from = t.to
+      const q = qOf(t)
+      moves.push({ n: t.n, from, to: who.soeid, reason: `${t.eers ? 'EERS' : q.name} goes to ${dedicatedLabel(q)}: moved from ${nameOf(from)} to ${who.person.name}` })
+      if (counts.has(from)) counts.set(from, counts.get(from) - 1)
+      counts.set(who.soeid, counts.get(who.soeid) + 1); got.set(who.soeid, (got.get(who.soeid) || 0) + 1)
     }
     const moved = new Set(moves.map((m) => m.n))
     const stuck = new Set() // people with nothing left that can move
@@ -508,7 +578,7 @@
       const hi = sorted.find((p) => !stuck.has(p.soeid))
       const lo = sorted.filter(open).pop()
       if (!hi || !lo || hi === lo || counts.get(hi.soeid) - counts.get(lo.soeid) <= 1) break
-      const t = movable.filter((x) => x.to === hi.soeid && !moved.has(x.n) && !x.eers).sort((a, b) => (b.p || 9) - (a.p || 9) || b.assignedAt - a.assignedAt)[0]
+      const t = movable.filter((x) => x.to === hi.soeid && !moved.has(x.n) && !isDedicated(x)).sort((a, b) => (b.p || 9) - (a.p || 9) || b.assignedAt - a.assignedAt)[0]
       if (!t) { stuck.add(hi.soeid); continue } // nothing of theirs can move; look at the next person
       moves.push({ n: t.n, from: hi.soeid, to: lo.soeid, reason: `Rebalanced: ${hi.person.name} had ${counts.get(hi.soeid)} open, ${lo.person.name} ${counts.get(lo.soeid)}` })
       moved.add(t.n)
@@ -531,7 +601,7 @@
     const counts = people.map((x) => openLoad(x.soeid, v.tickets))
     const spread = counts.length ? Math.max(...counts) - Math.min(...counts) : 0
     const why = !people.length ? 'Nobody is scheduled to work today.'
-      : spread > 1 ? "The rest can't move: they're On Hold, EERS with the Proci Backup, or verified manual entries, which stay with their person." : ''
+      : spread > 1 ? "The rest can't move: they're On Hold, in a dedicated queue (like EERS with the Proci Backup), or verified manual entries, which stay with their person." : ''
     return { handed: handed.list.length, moved: p.moves.length, why }
   }
 
@@ -541,7 +611,7 @@
     if (!waiting.length) return null
     if (v.settings.autoHandout === false || v.settings.autoHandout === 'false') return 'Automatic hand-out is off in Team settings. Use Hand out in Team queue.'
     const on = scheduledToday(now)
-    if (!on.length) return 'Nobody is in today\'s queue yet: people join when they sign in, or anyone can switch them on in Team Management → Roster → In queue.'
+    if (!on.length) return 'Nobody is in today\'s queue yet: people join when they sign in, or anyone can switch them on in Team Management → Team → In queue.'
     if (!plan({ tickets: v.tickets, people: on, settings: v.settings, now, load: (s) => openLoad(s, v.tickets) }).list.length) return 'Nobody scheduled today takes these tickets: check "Main Proci gets regular tickets" and "Proci Backup gets regular tickets too" in Team settings.'
     return 'Handing them out now…'
   }
@@ -633,6 +703,74 @@
     S.dispatch({ type: 'toast', text: ns.length === 1 ? `${ns[0]} was assigned to you` : `${ns.length} tickets were assigned to you` })
   })
 
+  // ---------- "Time to upload tickets": the QM owner's reminder window (lead, 2026-12-17) ----------
+  // When the export turns due (qmDuty), today's QM owner gets a window with the same chime as
+  // an assignment, on whatever page they're on: Upload CSV now, Later, or snooze 5/10/15 min.
+  // Later hides it until the next step (overdue, or the next time it's due after a load);
+  // a snooze brings it back when it ends. Both are kept in this browser, so a reload doesn't
+  // undo them. A load by anyone closes it everywhere. Opening the app when the export is
+  // already due shows it too: that is the start-of-shift reminder. Everyone else keeps the
+  // header's import status and can load at any time.
+  const SNOOZE_KEY = 'scope-qm-remind'
+  const remind = () => S.ui('qm:remind', () => ({ open: false, step: null, cols: false }))
+  const snoozed = () => { try { return JSON.parse(S.storage.get(SNOOZE_KEY) || 'null') } catch { return null } }
+  let remindCheck = 0
+  S.after(() => {
+    const me = qm.me()
+    if (!me || !qm.loadedAt || Date.now() - remindCheck < 5e3) return
+    remindCheck = Date.now()
+    const r = remind()
+    const d = qmDuty()
+    if (!d.due || d.owner !== me.soeid) { if (r.open) S.set(r, { open: false }); return }
+    const step = `${me.soeid}|${d.key}|${d.everyone ? 2 : 1}`
+    const sn = snoozed()
+    if (sn && sn.step === step && (sn.until === 0 || Date.now() < sn.until)) { if (r.open) S.set(r, { open: false }); return }
+    if (r.open && r.step === step) return
+    if (imp().open) return // already loading
+    S.set(r, { open: true, step })
+    chime()
+  })
+  function remindModal() {
+    const r = remind()
+    const me = qm.me()
+    if (!r.open || !me) return ''
+    const v = view()
+    const d = qmDuty(v)
+    if (!d.due || d.owner !== me.soeid) return ''
+    const cols = (keys) => keys.map((k) => COLS[k][0]).join(', ')
+    S.overlay(html`<div class="scrim" data-mousedown="ui.scrim" data-close="queue.remLater" data-esc="queue.remLater">
+      <div class="modal qm-remind" role="alertdialog" aria-modal="true" aria-labelledby="qm-remind-t">
+        <div class="qm-remind-h">
+          <span class="qm-remind-ic">${icon('bell', 22)}</span>
+          <div class="stack" style="gap:2px;flex:1"><h2 id="qm-remind-t">Time to upload tickets</h2><span>Your ticket list may be out of date</span></div>
+          <button class="icon-btn" data-click="queue.remLater" aria-label="Later">${icon('x', 16)}</button>
+        </div>
+        <div class="qm-remind-b">
+          <div class="qm-remind-last"><span>${v.latest ? html`Last upload was <b>${fmtAgo(d.age)} ago</b>, by ${nameOf(v.latest.by)}.` : html`<b>No export has been loaded yet.</b>`}</span>
+            <span class="muted small">You own QM today as the ${d.role}.${d.everyone ? ' It is overdue, so the whole team has been reminded too.' : ''} Anyone can load it.</span></div>
+          <div class="qm-remind-cols">
+            <button class="qm-remind-colsh" data-click="queue.remCols" aria-expanded="${r.cols}"><span>CSV column format</span><span class="spacer"></span>${icon(r.cols ? 'chevUp' : 'chevDown', 14)}${r.cols ? 'Hide' : 'Show'}</button>
+            ${r.cols && html`<div class="stack small" style="gap:6px">
+              <div><b>Standard INC export, required:</b> <span class="mono">${cols(REQUIRED)}</span></div>
+              <div><b>3-Strike export, required:</b> <span class="mono">${cols(REQUIRED_STRIKE)}</span></div>
+              <div><b>Optional:</b> <span class="mono">${cols(Object.keys(COLS).filter((k) => !REQUIRED.includes(k)))}</span></div>
+              <div class="muted">Export the list from ServiceNow as CSV. Descriptions are only checked for EERS keywords, never stored.</div>
+            </div>`}
+          </div>
+          <div class="row qm-remind-go">
+            <button class="btn primary" data-click="queue.remUpload" data-autofocus>${icon('upload', 16)}Upload CSV now</button>
+            <button class="btn" data-click="queue.remLater">Later</button>
+          </div>
+          <div class="qm-remind-snooze">
+            <span class="eyebrow">Or snooze the reminder</span>
+            <div class="row">${[5, 10, 15].map((m) => html`<button class="btn sm qm-snooze" data-click="queue.remSnooze" data-v="${m}">Snooze ${m} min</button>`)}</div>
+          </div>
+        </div>
+      </div>
+    </div>`)
+    return ''
+  }
+
   // ---------- CSV import ----------
   // RFC 4180: quoted fields, doubled quotes, line breaks inside quotes.
   function parseCsv(text) {
@@ -707,6 +845,8 @@
         ...(/^[0-9a-f]{32}$/i.test(get('sysId').trim()) && { sysId: get('sysId').trim().toLowerCase() }),
         eers: eersMatch(short, clean(get('desc')), settings.eersKeywords), // the description itself is dropped here
       }
+      // The first group queue whose keywords match (routeOf uses it after EERS).
+      for (const q of settings.kwQueues || []) { const why = eersMatch(short, clean(get('desc')), q.keywords); if (why) { row.kq = q.id; row.kw = why; break } }
       const prev = byN.get(n)
       if (!prev || row.updated > prev.updated) byN.set(n, row)
     })
@@ -719,6 +859,10 @@
   // order and hands out what's due.
   const queueKind = (qid) => (qid === 'inc' ? 'inc' : qid === 'eers' ? 'eers' : 'strike')
   const loadable = (v = view()) => v.queues.filter((q) => q.active)
+  // What the import offers (lead, 2026-12-17): the Standard INC queue and the active 3-Strike
+  // queues. EERS tickets are never loaded on their own: the EERS queue's keywords pick them
+  // out of the Standard INC export (normalise), and they go to the Proci Backup.
+  const pickable = (v = view()) => loadable(v).filter((q) => q.kind === 'inc' || q.kind === 'strike')
   const newSlot = (queue) => ({ key: uid('sl'), queue, file: null, preview: null, error: null, busy: false, hint: '' })
   const slotOf = (key) => imp().slots.find((x) => x.key === key)
   // Looks like a 3-Strike export (nearly every row On Hold)? Then say so if it's going elsewhere.
@@ -738,7 +882,7 @@
     const table = parseCsv(text)
     const kind = queueKind(sl.queue)
     const strike = kind === 'strike'
-    const out = normalise(table, { ...view().settings, eersKeywords: eersKeywords() }, strike)
+    const out = normalise(table, { ...view().settings, eersKeywords: eersKeywords(), kwQueues: keywordQueues(view().queues) }, strike)
     if (out.error) { Object.assign(sl, { busy: false, error: out.error }); S.render(); return }
     // Everything in the EERS export is EERS, keywords or not.
     if (kind === 'eers') for (const r of out.rows) if (!r.eers) r.eers = 'in the EERS export'
@@ -748,7 +892,7 @@
     const newer = out.rows.filter((r) => known.has(r.n) && r.updated > (known.get(r.n).updated || 0))
     const inFile = new Set(out.rows.map((r) => r.n))
     const gone = strike ? [] : v.tickets.filter((t) => t.inLatest && (t.lastQueue || 'inc') === sl.queue && !inFile.has(t.n))
-    const hint = !strike && looksStrike(table) && loadable(v).some((q) => q.kind === 'strike') ? 'Nearly every ticket in this file is On Hold: is it a 3-Strike export? Pick its queue above if so.' : ''
+    const hint = !strike && looksStrike(table) && pickable(v).some((q) => q.kind === 'strike') ? 'Nearly every ticket in this file is On Hold: is it a 3-Strike export? Tick its 3-Strike queue in Load into if so.' : ''
     Object.assign(sl, { busy: false, hint, preview: { queue: sl.queue, file: file.name, enc, rows: out.rows, skipped: out.skipped, dupes: out.dupes, fresh: fresh.length, newer: newer.length, same: out.rows.length - fresh.length - newer.length, gone: gone.length, eers: out.rows.filter((r) => r.eers).length, snAssigned: out.rows.filter((r) => r.sn).length } })
     S.render()
   }
@@ -770,7 +914,7 @@
       if (queueKind(pv.queue) === 'strike') done.push({ importId, rows: pv.rows.length, name, strike: true })
       else { const p = await handOut(importId); done.push({ importId, rows: pv.rows.length, name, assigned: p.list.length, left: p.left.length, pool: p.pool.length }) }
     }
-    S.set(u, { busy: false, last: done.length ? done : u.last, slots: done.length === ready.length ? [newSlot(u.slots[0].queue)] : u.slots.filter((x) => !ready.slice(0, done.length).includes(x)) })
+    S.set(u, { busy: false, last: done.length ? done : u.last, slots: done.length === ready.length ? u.slots.map((x) => newSlot(x.queue)) : u.slots.filter((x) => !ready.slice(0, done.length).includes(x)) })
     if (done.length) S.dispatch({ type: 'toast', text: done.map((d) => `${d.name}: ${d.rows} loaded${d.strike ? '' : ` · ${d.assigned} handed out`}`).join(' · ') })
       }
 
@@ -824,6 +968,14 @@
   // With the link on the number, the description (or a small button) opens Scope's drawer.
   const detailsBtn = (n, sysId, { open = 'queue.open', v = n } = {}) => snowHref(n, sysId) && html`<button class="btn ghost sm inc-details" data-click="${open}" data-v="${v}" aria-label="Details of ${n} in Scope" title="Details in Scope">${icon('eye', 14)}</button>`
   const eersPill = (t) => t.eers && html`<span class="pill sky" title="${t.eers}">EERS</span>`
+  // A queue's name as a pill in its colour tag (★ = priority queue).
+  const qPill = (q, title = '') => html`<span class="${cls('pill qpill', !q.color && (q.kind === 'eers' ? 'sky' : q.kind === 'strike' ? 'warn' : ''))}" style="${q.color ? `--qc:${QUEUE_COLORS[q.color]}` : ''}" title="${title || q.name}">${q.priority ? '★ ' : ''}${q.name}</span>`
+  // Home's Queue column: the ticket's queue when it isn't Standard INC, else its assignment group.
+  function queueCell(t) {
+    const q = t.qid && t.qid !== 'inc' && memo.v ? memo.v.queues.find((x) => x.id === t.qid) : null
+    if (!q) return html`<span class="small ink2" title="${t.group}">${t.group || '—'}</span>`
+    return html`<span class="stack" style="gap:2px">${qPill(q, `${q.name}${t.eers ? `: ${t.eers}` : t.kw && t.kq === q.id ? `: ${t.kw}` : t.group ? ` · ${t.group}` : ''}`)}</span>`
+  }
   const ownerCell = (t) => {
     const o = owner(t)
     if (o) return html`${nameOf(o)}`
@@ -867,7 +1019,7 @@
         <td class="qm-tcell"><div class="row tight nowrap">${incLink(t.n, t.sysId)}</div>
           <button class="small ink2 qm-tdesc link-plain" data-click="queue.open" data-v="${t.n}" title="${t.short} (details in Scope)">${t.short || html`<span class="muted">(no short description)</span>`}</button></td>
         <td class="nowrap">${t.p ? html`<span class="${cls('prio', `P${t.p}`)}" title="${t.priority}">P${t.p}</span>` : t.priority}</td>
-        <td class="tq-queue">${t.eers ? eersPill(t) : html`<span class="small ink2" title="${t.group}">${t.group || '—'}</span>`}</td>
+        <td class="tq-queue">${queueCell(t)}</td>
         <td>${t.inLatest && OPEN_TAGS.includes(t.tag) && qm.me() ? ownerPick(t) : html`<div>${ownerCell(t)}</div>`}</td>
         <td class="nowrap small" title="Since the ticket was created: ${fmtWhen(createdAt(t))}">${createdAt(t) ? ageShort(now - createdAt(t)) : '—'}</td>
         <td class="nowrap small" title="Since it came into our INC queue (Scope's first export with it): ${fmtWhen(queuedAt(t))}">${queuedAt(t) ? ageShort(now - queuedAt(t)) : '—'}</td>
@@ -974,20 +1126,31 @@
   function importCard(me) {
     const u = imp()
     const v = view()
-    const qs = loadable(v)
+    const qs = pickable(v)
+    const chosen = new Set(u.slots.map((x) => x.queue))
     const canUndo = (id) => { const x = v.imports.find((i) => i.id === id); return x && !v.undone.has(x.id) && (x.by === me.soeid || me.accessRole === 'Lead') }
     const label = (q) => (q.kind === 'strike' ? `3-Strike · ${q.name} (${q.start}–${q.end})` : q.name)
     const ready = u.slots.filter((x) => x.preview && x.preview.rows.length)
+    const short = (q) => (q.kind === 'strike' ? `3-Strike · ${q.name}` : q.name)
     return html`<div class="stack" style="gap:12px">
       ${freshness(v)}
-      ${u.slots.map((sl, i) => { const pv = sl.preview; const kind = queueKind(sl.queue); const q = qs.find((x) => x.id === sl.queue); return html`<div class="imp-slot stack" style="gap:10px" data-key="${sl.key}">
-        <div class="row tight">
-          <label class="row tight imp-into"><b>Load into</b>
-            <select class="in sm" data-change="queue.slotQueue" data-v="${sl.key}" aria-label="Which queue this export is for">${qs.map((x) => html`<option value="${x.id}" ${attrs({ selected: x.id === sl.queue })}>${label(x)}</option>`)}</select></label>
-          <span class="muted small">${kind === 'eers' ? 'Every ticket in it counts as EERS and goes to the Proci Backup.' : kind === 'strike' ? 'Handed out while its window is open.' : 'Handed out as soon as it loads.'}</span>
-          <span class="spacer"></span>
-          ${u.slots.length > 1 && html`<button class="icon-btn" data-click="queue.slotDel" data-v="${sl.key}" aria-label="Remove this export">${icon('x', 14)}</button>`}
+      <div class="imp-pick-row">
+        <b>Load into</b>
+        <div class="imp-pick">
+          <button class="in sm imp-pick-btn" data-click="queue.pickOpen" aria-haspopup="true" aria-expanded="${!!u.pickOpen}">
+            <span class="imp-pick-val">${qs.filter((q) => chosen.has(q.id)).map(short).join(', ') || 'Pick a queue'}</span>${icon('chevDown', 14)}</button>
+          ${u.pickOpen && html`<div class="imp-pick-menu" role="group" aria-label="Queues to load">
+            ${qs.map((q) => html`<label class="imp-pick-opt" data-key="pick-${q.id}">
+              <input type="checkbox" data-change="queue.pickQueue" data-v="${q.id}" ${attrs({ checked: chosen.has(q.id) })}>
+              <span class="stack" style="gap:1px"><b>${label(q)}</b><span class="muted small">${q.kind === 'strike' ? 'Handed out while its window is open' : 'Handed out as soon as it loads'}</span></span>
+            </label>`)}
+            <div class="row"><span class="muted small">Tick one or more.</span><span class="spacer"></span><button class="btn sm" data-click="queue.pickOpen">Done</button></div>
+          </div>`}
         </div>
+        <span class="muted small">${(() => { const subs = v.queues.filter((q) => q.active && (q.kind === 'eers' || q.kind === 'group')); return subs.length ? html`${subs.map((q) => q.name).join(', ')}: their tickets come out of the Standard INC export automatically, by keywords and assignment group (Team Management → Queues).` : 'Every Standard INC ticket goes to the Standard INC queue.' })()}</span>
+      </div>
+      ${u.slots.map((sl) => { const pv = sl.preview; const kind = queueKind(sl.queue); const q = qs.find((x) => x.id === sl.queue); return html`<div class="imp-slot stack" style="gap:10px" data-key="${sl.key}">
+        ${u.slots.length > 1 && html`<div class="row tight"><b>${q ? label(q) : sl.queue}</b><span class="muted small">${kind === 'strike' ? 'Handed out while its window is open.' : 'Handed out as soon as it loads.'}</span></div>`}
         ${!pv ? html`<label class="${cls('qm-drop', u.drag === sl.key && 'on')}" data-dragover="queue.dragover" data-dragleave="queue.dragleave" data-drop="queue.drop" data-v="${sl.key}">
             ${icon('upload', 20)}
             <span><b>Drop the ${q ? q.name : ''} export here</b> or <u>choose the file</u></span>
@@ -1010,7 +1173,6 @@
         ${sl.error && html`<div class="callout crit small">${icon('alert', 16)}<span>${sl.error}</span></div>`}
       </div>` })}
       <div class="row">
-        ${u.slots.length < qs.length && html`<button class="btn ghost sm" data-click="queue.slotAdd">${icon('plus', 14)}Add another export</button>`}
         <span class="spacer"></span>
         ${ready.length > 0 && html`<button class="btn ghost" data-click="queue.cancel">Cancel</button>`}
         <button class="btn primary" data-click="queue.confirm" ${attrs({ disabled: u.busy || !ready.length || u.slots.some((x) => x.busy) })}>${icon('check', 15)}${u.busy ? 'Loading…' : ready.length > 1 ? `Load ${ready.length} exports and hand out` : 'Load and hand out'}</button>
@@ -1032,7 +1194,7 @@
   }
   function importModal(me) {
     if (!imp().open) return
-    S.modal({ title: 'Load ServiceNow exports', sub: 'Pick the queue, then drop its export. Use + for more than one. Anyone can load them. The team loads a fresh one about every ' + view().settings.uploadReminder + ' minutes.', wide: true, onClose: 'queue.impClose', body: importCard(me) })
+    S.modal({ title: 'Load ServiceNow exports', sub: 'Pick the queues you are loading (one or more), then drop each export. Anyone can load them. The team loads a fresh one about every ' + view().settings.uploadReminder + ' minutes.', wide: true, onClose: 'queue.impClose', body: importCard(me) })
   }
 
   // Who is on shift right now, as a row of circles (Queue Management header). The
@@ -1063,18 +1225,21 @@
     const u = S.ui(key, { show: 'all', q: '' })
     const q = u.q.trim().toLowerCase()
     const unassigned = v.tickets.filter((t) => t.inLatest && !owner(t) && t.tag === 'Assigned')
+    const incQs = v.queues.filter((x) => isIncKind(x.kind) && (x.active || x.id === u.qf))
+    const qOf = queueMap(v.queues)
     const list = v.tickets
-      // Everything open in the queue, narrowed by the filter.
-      .filter((t) => isOpen(t) && (!opts.eers || t.eers) && (u.show === 'assigned' ? t.tag === 'Assigned' : u.show === 'backlog' ? health(t, v.settings).backlog
+      // Everything open in the queue, narrowed by the filters.
+      .filter((t) => isOpen(t) && (!opts.eers || t.eers) && (!u.qf || t.qid === u.qf) && (u.show === 'assigned' ? t.tag === 'Assigned' : u.show === 'backlog' ? health(t, v.settings).backlog
         : u.show === 'priority' ? t.p && t.p <= 2 : u.show === 'slo' ? health(t, v.settings).sloBreached : true))
       .filter((t) => !q || [t.n, t.short, t.group, t.sn, nameOf(owner(t))].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => (a.p || 9) - (b.p || 9) || (a.opened || 0) - (b.opened || 0))
+      .sort((a, b) => (qOf(b).priority ? 1 : 0) - (qOf(a).priority ? 1 : 0) || (a.p || 9) - (b.p || 9) || (a.opened || 0) - (b.opened || 0))
     return html`<div>
         <div class="card-h qm-toolbar">
           <div class="kb-search tq-search">${icon('search', 16)}<input type="search" placeholder="Search INC, description, group, owner" value="${u.q}" data-input="queue.q" data-u="${key}" aria-label="Search tickets"></div>
           <select class="in" aria-label="Show" data-change="queue.qshow" data-u="${key}" title="All: every open ticket · Assigned: being worked (not On Hold) · Backlog: created before ${v.settings['early.start']} today (Early shift start) or earlier · Priority: P1 and P2 · SLO breach: untouched longer than the SLO">
             ${[['all', 'All'], ['assigned', 'Assigned'], ['backlog', 'Backlog'], ['priority', 'Priority'], ['slo', 'SLO Breach']].map(([k, l]) => html`<option value="${k}" ${attrs({ selected: u.show === k })}>${l}</option>`)}
           </select>
+          ${!opts.eers && incQs.length > 1 && html`<select class="in" aria-label="Queue" data-change="queue.qf" data-u="${key}"><option value="" ${attrs({ selected: !u.qf })}>All queues</option>${incQs.map((x) => html`<option value="${x.id}" ${attrs({ selected: u.qf === x.id })}>${x.priority ? '★ ' : ''}${x.name}</option>`)}</select>`}
           <label class="row tight small nowrap tq-by"><input type="checkbox" data-change="queue.byAnalyst" data-u="${key}" ${attrs({ checked: !!u.byAnalyst })}>View by analyst</label>
           ${unassigned.length > 0 && html`<button class="btn sm primary" data-click="queue.handout">${icon('send', 14)}Hand out ${unassigned.length} now</button>`}
         </div>
@@ -1117,8 +1282,12 @@
   function queueErr(q, list, i) {
     if (!String(q.name || '').trim()) return 'Give it a name.'
     if (list.some((x, j) => j !== i && x.name.trim().toLowerCase() === q.name.trim().toLowerCase())) return 'Two queues have this name.'
+    const hrs = (x) => x === '' || x == null || (!isNaN(Number(x)) && Number(x) > 0)
+    if (isIncKind(q.kind) && (!hrs(q.slo) || !hrs(q.sla))) return 'SLO and SLA: hours, more than 0. Leave them empty to use Team settings.'
+    if (isIncKind(q.kind) && q.slo !== '' && q.sla !== '' && Number(q.sla) < Number(q.slo)) return 'The SLA can\'t be shorter than the SLO.'
     if (q.kind === 'inc') return null
     if (q.kind === 'eers') return String(q.keywords || '').split(',').some((k) => k.trim()) ? null : 'Add at least one keyword, comma-separated.'
+    if (q.kind === 'group') return splitList(q.groups).length || splitList(q.keywords).length ? null : 'Add an assignment group or a keyword, so tickets can reach this queue.'
     if (!TIME_RE.test(q.start || '') || !TIME_RE.test(q.end || '')) return 'Set the window, HH:MM to HH:MM.'
     if (q.start >= q.end) return 'The window must end after it starts (same day).'
     if (q.cutoff === '' || isNaN(Number(q.cutoff)) || Number(q.cutoff) < 0) return 'Cutoff: minutes, 0 or more.'
@@ -1168,6 +1337,40 @@
     const age = now - v.latest.at
     return age <= lim ? { tone: 'good', label: 'Healthy', age } : age <= 2 * lim ? { tone: 'warn', label: 'Due', age } : { tone: 'crit', label: 'Stale', age }
   }
+  // ---------- QM duty: who loads the export, and when (lead, 2026-12-17) ----------
+  // Today's Proci Backup owns QM (Weekend Support at the weekend). The export is due once
+  // the last load is older than "Remind to load a new export after", but never before the
+  // owner's shift starts: the first reminder of the day goes to them, not to the whole team
+  // at the start of the day because of yesterday's data. Still not loaded one reminder
+  // period later: everyone is told, since anyone can load it. Nothing is due outside the
+  // team's shift hours, or at a weekend with no Weekend Support. No export ever loaded
+  // counts as due from the shift start. The bell, the banner and the chime all use this.
+  function qmDuty(v = view(), now = Date.now()) {
+    const s = v.settings
+    const lim = Math.max(1, Number(s.uploadReminder) || 45) * 60e3
+    const day = S.rota ? S.rota.today() : dayOf(now)
+    const r = S.rota ? S.rota.dayRoles(day) : {}
+    const owner = r.weekend || r.backup || null
+    const plan = owner && S.schedule ? S.schedule.planFor(owner, day) : null
+    const w = shiftWindow(plan && plan.shift && plan.shift !== 'OFF' ? plan.shift : 'EARLY', s, now)
+    const open = Math.min(at(now, s['early.start']), at(now, s['late.start']))
+    const close = Math.max(at(now, s['early.end']), at(now, s['late.end']))
+    const dueSince = Math.max(v.latest ? v.latest.at + lim : 0, owner ? w.start : open)
+    const due = now >= dueSince && now >= open && now < close && !(r.wd >= 5 && !r.weekend)
+    return { owner, role: r.weekend ? 'Weekend Support' : 'Proci Backup', due, everyone: due && now >= dueSince + lim, dueSince, lim, age: v.latest ? now - v.latest.at : null, key: `${day}|${v.latest ? v.latest.id : 'none'}` }
+  }
+  // Home and My queue, for today's QM owner only, while the export is due.
+  function qmDutyBanner(me) {
+    if (!me || !qm.loadedAt) return ''
+    const v = view()
+    const d = qmDuty(v)
+    if (!d.due || d.owner !== me.soeid) return ''
+    return html`<div class="${cls('callout', d.everyone ? 'crit' : 'warn')}" data-key="qm-duty">${icon('upload', 16)}<span>
+      <b>You own QM today: load a fresh ServiceNow export.</b>
+      ${v.latest ? `The last one was loaded ${fmtAgo(d.age)} ago by ${nameOf(v.latest.by)}.` : 'No export has been loaded yet.'}
+      ${d.everyone ? 'It is overdue, so the whole team has been reminded too.' : `The team loads one every ${v.settings.uploadReminder} minutes.`}</span>
+      <span class="spacer"></span><button class="btn sm primary nowrap" data-click="queue.goImport">${icon('upload', 14)}Import data</button></div>`
+  }
   function importPill() {
     const v = view()
     const h = importHealth(v)
@@ -1179,6 +1382,7 @@
     const loadsToday = v.imports.filter((x) => x.at >= today && !v.undone.has(x.id))
     const pop = S.pop === 'snow'
     const dot = { good: 'live', warn: 'warn', crit: 'crit' }[h.tone]
+    remindModal()
     return html`<div class="pop-anchor" data-pop-anchor="snow" data-tour="snow">
       <button class="snow-pill" data-click="app.pop" data-v="snow" aria-expanded="${pop}" title="ServiceNow export: ${h.label}">
         <span class="snow-ic">${icon('upload', 15)}</span>
@@ -1217,7 +1421,7 @@
   // ---------- Exports ----------
   S.queueErr = (q, list, i) => queueErr(q, list, i)
   const settingLabel = (k) => (SETTINGS.find((s) => s.key === k) || {}).label || k
-  S.queue = { settingLabel, eersKeywords, inQueueToday, givenToday, underLimit, targets, createdAt, queuedAt, queueHealth, slaPill, fmtHm, fmtWhen, soundOn, chime, SOUND_KEY, scheduledToday, waitingReason, snowHref, incLink, detailsBtn, parseCsv, readText, workingOn, strikeCount, canOverrideStrikes, dayOf, at, minutes, startOfDay, DEFAULT_QUEUES, cleanQueue, strikeCutoff, tagPill, eersPill, ownerCell, healthPills, importHealth, importPill, importAction, importModal, onShiftStack, handover, ticketTable, view, owner, onShift, loadToday, health, isOpen, plan, handOut, rebalancePlan, rebalancePreview, rebalance, TAGS, myTickets, teamQueue, ticketDrawer, settingsPanel, nameOf,
+  S.queue = { settingLabel, eersKeywords, inQueueToday, givenToday, underLimit, targets, createdAt, queuedAt, queueHealth, slaPill, fmtHm, fmtWhen, soundOn, chime, SOUND_KEY, scheduledToday, waitingReason, snowHref, incLink, detailsBtn, parseCsv, readText, workingOn, strikeCount, canOverrideStrikes, dayOf, at, minutes, startOfDay, DEFAULT_QUEUES, cleanQueue, strikeCutoff, tagPill, eersPill, ownerCell, healthPills, importHealth, qmDuty, qmDutyBanner, QUEUE_COLORS, QUEUE_ROLES, kindOf, isIncKind, splitList, groupFromFilter, routeOf, qPill, dedicatedLabel, importPill, importAction, importModal, onShiftStack, handover, ticketTable, view, owner, onShift, loadToday, health, isOpen, plan, handOut, rebalancePlan, rebalancePreview, rebalance, TAGS, myTickets, teamQueue, ticketDrawer, settingsPanel, nameOf,
     _test: { parseCsv, normalise, parseWhen, eersMatch, fold, shiftWindow, rebalancePlan } }
 
   // Loading the export lives on Home; the ticket list on Queue Management → Team queue.
@@ -1228,6 +1432,7 @@
   const page = () => S.ui('p:qm')
   S.on({
     'queue.qshow': (el) => S.set(S.ui(el.dataset.u || 'p:qm:queue'), { show: el.value }),
+    'queue.qf': (el) => S.set(S.ui(el.dataset.u || 'p:qm:queue'), { qf: el.value }),
     'queue.byAnalyst': (el) => S.set(S.ui(el.dataset.u || 'p:qm:queue'), { byAnalyst: el.checked }),
     'queue.q': (el) => S.set(S.ui(el.dataset.u || 'p:qm:queue'), { q: el.value }),
     'queue.open': (el) => S.set(page(), { tsel: el.dataset.v, tnote: '', moveTo: '' }),
@@ -1268,10 +1473,25 @@
     'queue.dragover': (el, ev) => { ev.preventDefault(); if (imp().drag !== (el.dataset.v || true)) S.set(imp(), { drag: el.dataset.v || true }) },
     'queue.dragleave': () => S.set(imp(), { drag: null }),
     'queue.drop': (el, ev) => { ev.preventDefault(); S.set(imp(), { drag: null }); readFile(ev.dataTransfer && ev.dataTransfer.files[0], el.dataset.v) },
-    'queue.cancel': () => S.set(imp(), { slots: [newSlot(imp().slots[0].queue)] }),
-    'queue.slotQueue': (el) => { const sl = slotOf(el.dataset.v); if (!sl) return; sl.queue = el.value; sl.hint = ''; if (sl.file) readFile(sl.file, sl.key); else S.render() },
-    'queue.slotAdd': () => { const u = imp(); const used = new Set(u.slots.map((x) => x.queue)); const next = loadable().find((q) => !used.has(q.id)); S.set(u, { slots: [...u.slots, newSlot(next ? next.id : 'inc')] }) },
-    'queue.slotDel': (el) => { const u = imp(); S.set(u, { slots: u.slots.filter((x) => x.key !== el.dataset.v) }) },
+    'queue.cancel': () => S.set(imp(), { slots: imp().slots.map((x) => newSlot(x.queue)) }),
+    'queue.pickOpen': () => S.set(imp(), { pickOpen: !imp().pickOpen }),
+    // Tick a queue: it gets its own drop zone (in the queues' order). Untick: its zone goes,
+    // unless it's the last one (an import loads at least one queue).
+    'queue.pickQueue': (el) => {
+      const u = imp(); const id = el.dataset.v
+      const has = u.slots.some((x) => x.queue === id)
+      if (el.checked && !has) {
+        const order = pickable().map((q) => q.id)
+        S.set(u, { slots: [...u.slots, newSlot(id)].sort((a, b) => order.indexOf(a.queue) - order.indexOf(b.queue)) })
+      } else if (!el.checked && has) {
+        if (u.slots.length === 1) { el.checked = true; return }
+        S.set(u, { slots: u.slots.filter((x) => x.queue !== id) })
+      }
+    },
+    'queue.remUpload': () => { S.set(remind(), { open: false }); goImport() },
+    'queue.remLater': () => { const r = remind(); S.storage.set(SNOOZE_KEY, JSON.stringify({ step: r.step, until: 0 })); S.set(r, { open: false }) },
+    'queue.remSnooze': (el) => { const r = remind(); const m = Number(el.dataset.v) || 5; S.storage.set(SNOOZE_KEY, JSON.stringify({ step: r.step, until: Date.now() + m * 60e3 })); S.set(r, { open: false }); S.dispatch({ type: 'toast', text: `Reminder snoozed for ${m} minutes` }) },
+    'queue.remCols': () => S.set(remind(), { cols: !remind().cols }),
     'queue.slotClear': (el) => { const sl = slotOf(el.dataset.v); if (sl) { Object.assign(sl, { file: null, preview: null, error: null, hint: '' }); S.render() } },
     'queue.confirm': () => confirmImport(),
     'queue.undo': async (el) => { if (await qm.send({ type: 'importUndo', importId: el.dataset.v })) { S.set(imp(), { last: null }); S.dispatch({ type: 'toast', text: 'Load undone' }) } },
@@ -1282,7 +1502,7 @@
     'queue.goImport': () => goImport(),
     'queue.goQueue': () => goQueue(),
     'queue.impOpen': () => S.set(imp(), { open: true }),
-    'queue.impClose': () => S.set(imp(), { open: false, last: null, busy: false, slots: [newSlot('inc')] }),
+    'queue.impClose': () => S.set(imp(), { open: false, last: null, busy: false, pickOpen: false, slots: [newSlot('inc')] }),
     // From the header popover: go Home and open the import first (navigating resets the
     // import state), then read the file so its preview shows next to "Load and hand out".
     'queue.popFile': (el) => { const f = el.files && el.files[0]; el.value = ''; if (f) { goImport(); readFile(f) } },

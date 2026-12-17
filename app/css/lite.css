@@ -467,3 +467,92 @@ button.sc-cell:hover .sc-edit, button.sc-cell.open .sc-edit, button.sc-cell:focu
 .cp-code .ho-body { padding: 8px 12px; font-size: 13px; }
 .cp-similar { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .cp-similar .ink2 { max-width: 260px; display: inline-block; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+
+/* "Time to upload tickets": today's QM owner's reminder (queue.js remindModal, lead 2026-12-17).
+   Amber band with dark text, so it reads in both themes. */
+.qm-remind { width: min(560px, 100%); overflow: hidden; margin-top: 8vh; }
+.qm-remind-h { display: flex; gap: 14px; align-items: center; padding: 20px 22px; background: #f2b443; color: #2b1d00; }
+.qm-remind-h h2 { font: 600 22px/1.2 var(--f-ui); letter-spacing: -.02em; }
+.qm-remind-h .icon-btn { color: #2b1d00; }
+.qm-remind-ic { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .55); flex: none; animation: qm-ring 1.2s ease-in-out 2; }
+@keyframes qm-ring { 0%, 100% { transform: rotate(0) } 20% { transform: rotate(-14deg) } 40% { transform: rotate(12deg) } 60% { transform: rotate(-8deg) } 80% { transform: rotate(5deg) } }
+@media (prefers-reduced-motion: reduce) { .qm-remind-ic { animation: none; } }
+.qm-remind-b { padding: 18px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+.qm-remind-last { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-left: 3px solid #f2b443; border-radius: 10px; background: var(--hover); font-size: 15px; }
+.qm-remind-cols { border: 1px solid var(--line); border-radius: 10px; padding: 4px 14px; }
+.qm-remind-cols > .stack { padding: 4px 0 12px; }
+.qm-remind-cols .mono { word-break: break-word; }
+.qm-remind-colsh { display: flex; align-items: center; gap: 6px; width: 100%; padding: 8px 0; background: none; border: 0; color: inherit; font: var(--label); text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
+.qm-remind-go .btn.primary { flex: 1; justify-content: center; padding: 12px 16px; font-size: 15px; }
+.qm-remind-go .btn:not(.primary) { padding: 12px 18px; }
+.qm-remind-snooze { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.qm-remind-snooze .row { justify-content: center; flex-wrap: wrap; }
+.qm-remind .btn.qm-snooze { border: 1px solid #e0a12f; border-radius: 999px; color: var(--ink); padding: 6px 14px; }
+.qm-remind .btn.qm-snooze:hover { background: rgba(242, 180, 67, .18); }
+
+/* Import: which queues this load is for (queue.js importCard). */
+.imp-pick-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.imp-pick { position: relative; }
+.imp-pick-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 240px; max-width: 460px; justify-content: space-between; cursor: pointer; text-align: left; }
+.imp-pick-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-pick-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; width: max(100%, 360px); display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.imp-pick-opt { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 10px; cursor: pointer; }
+.imp-pick-opt:hover { background: var(--hover); }
+.imp-pick-opt input { margin-top: 3px; }
+.imp-pick-menu > .row { padding: 6px 4px 2px; border-top: 1px solid var(--line); margin-top: 2px; }
+
+/* Queues: QueueManager's queue settings (queues.js, lead 2026-12-17). */
+.qp-legend { margin-top: 2px; }
+.qp-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--line-strong); }
+.qp-star { color: #d99a0b; }
+.qp-chips { flex-wrap: wrap; gap: 4px; }
+.pill.qp-kw { background: color-mix(in srgb, #7a4fd0 14%, transparent); color: #6a3fc0; font-weight: 500; }
+:root[data-app-theme="dark"] .pill.qp-kw { color: #b9a0f0; }
+.qp-groups { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }
+.pill.qp-ded { white-space: nowrap; }
+.qp-acts .qp-starbtn.on { border-color: #e0a12f; background: rgba(242, 180, 67, .16); }
+.pill.qpill[style*="--qc"] { background: color-mix(in srgb, var(--qc) 15%, transparent); color: var(--qc); }
+:root[data-app-theme="dark"] .pill.qpill[style*="--qc"] { background: color-mix(in srgb, var(--qc) 26%, transparent); color: color-mix(in srgb, var(--qc) 45%, white); }
+.qp-form .field { display: flex; flex-direction: column; gap: 6px; }
+.qp-form .seg { flex-wrap: wrap; }
+.qp-grid2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
+.qp-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 640px) { .qp-grid2, .qp-grid3 { grid-template-columns: 1fr; } }
+.qp-colors { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.qp-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.qp-swatch.none { background: var(--surface-3, var(--hover)); color: var(--muted); font-size: 12px; line-height: 1; }
+.qp-swatch.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.qp-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qp-toggle { align-items: center; gap: 10px; cursor: pointer; }
+.qp-use { font-size: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.qp-tbl .qp-view { max-width: 230px; }
+.qp-tbl td:first-child { min-width: 200px; }
+.qp-tbl .qp-acts { flex-direction: row; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 150px; }
+.qp-tbl .qp-acts .btn + .btn { margin-left: 0; }
+.qp-tbl .qp-acts .btn.sm { padding-left: 8px; padding-right: 8px; }
+.tq-queue .pill.qpill { display: inline-block; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+
+/* Today's BAU as a duty board (schedule.js bauCard, lead 2026-12-17): tinted header with a
+   date badge, avatars, and one colour per duty so it reads at a glance. Theme tokens only. */
+.bau-card { overflow: hidden; border-color: color-mix(in srgb, var(--accent) 28%, var(--line)); }
+.bau-card .bau-h { background: linear-gradient(100deg, color-mix(in srgb, var(--accent) 16%, var(--card)) 0%, color-mix(in srgb, var(--accent) 5%, var(--card)) 70%); border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line)); gap: 12px; padding-top: 14px; padding-bottom: 14px; }
+.bau-date { display: grid; place-items: center; width: 46px; height: 50px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); line-height: 1; flex: none; }
+.bau-date b { font: 600 20px/1 var(--f-ui); }
+.bau-date span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; margin-top: -6px; }
+.bau-card .bau-h h3 { margin: 0; }
+.bau-tbl thead th { background: color-mix(in srgb, var(--accent) 4%, var(--card)); }
+.bau-win { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--ink-2); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.bau-tbl td { vertical-align: middle; }
+.bau-av { width: 28px; height: 28px; font-size: 10.5px; }
+.bau-chip { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; font-weight: 600; font-size: 13px; white-space: nowrap; border: 1px solid transparent; }
+.bau-chip.proci { background: var(--tag-red); color: var(--tag-red-ink); border-color: color-mix(in srgb, var(--tag-red-ink) 18%, transparent); }
+.bau-chip.backup { background: var(--tag-blue); color: var(--tag-blue-ink); border-color: color-mix(in srgb, var(--tag-blue-ink) 18%, transparent); }
+.bau-chip.weekend { background: var(--tag-green); color: var(--tag-green-ink); border-color: color-mix(in srgb, var(--tag-green-ink) 18%, transparent); }
+.bau-chip.handover { background: var(--tag-yellow); color: var(--tag-yellow-ink); border-color: color-mix(in srgb, var(--tag-yellow-ink) 18%, transparent); }
+.bau-regular { color: var(--muted); font-size: 13px; }
+.bau-tbl td.bau-off { background: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--line) 60%, transparent) 6px 7px); }
+.bau-tbl td.bau-span { background: none; }
+.bau-leave { display: inline-flex; padding: 4px 12px; border-radius: 999px; border: 1px dashed var(--line-strong); color: var(--ink-2); font-weight: 600; font-size: 13px; }
+.bau-tbl tr.bau-away .bau-av { opacity: .5; }
+.bau-tbl tr.bau-me td { background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.bau-tbl tr.bau-me td:first-child { box-shadow: inset 3px 0 0 var(--accent); }

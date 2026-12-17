@@ -275,7 +275,6 @@
     // The month calendar (roles, leave, coverage) is the main view; the week's shift grid,
     // whose rows are the Proci queue, sits under it. Gaps and changes go to the bell.
     return html`<div class="stack" style="gap:16px">
-      ${bauCard()}
       ${R().rotaCalendar()}
       <div class="card" id="sched-grid">
         <div class="card-h">
@@ -337,14 +336,18 @@
     }).sort((x, y) => rank(x) - rank(y) || x.name.localeCompare(y.name))
     return { day, win, rows, weekend: r.wd >= 5 }
   }
+  // Each duty its own colour, so the board reads at a glance (lead, 2026-12-17).
+  const BAU_TONE = { 'Proci + Sev': 'proci', 'Proci Backup + QM': 'backup', 'Weekend Support': 'weekend', 'Handover + QM': 'handover' }
+  const bauChip = (s, tip = '') => (BAU_TONE[s] ? html`<span class="${cls('bau-chip', BAU_TONE[s])}" title="${tip}">${s}</span>` : html`<span class="bau-regular" title="${tip || 'Regular BAUs: INC, CMP and the Support Line'}">Regular BAU</span>`)
   function bauCard() {
     if (location.protocol === 'file:' || !qm.loadedAt) return ''
     const t = bauRows()
     const me = qm.me()
+    const d = R().parse(t.day)
     return html`<section class="card bau-card">
-      <div class="card-h">
-        <h3>Today's BAU</h3>
-        <span class="muted small">${R().fmtDay(t.day, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+      <div class="card-h bau-h">
+        <span class="bau-date" aria-hidden="true"><b>${d.getDate()}</b><span>${d.toLocaleDateString(undefined, { month: 'short' })}</span></span>
+        <span class="stack" style="gap:1px"><h3>Today's BAU</h3><span class="muted small">${R().fmtDay(t.day, { weekday: 'long', day: 'numeric', month: 'long' })} · who covers what</span></span>
         <span class="spacer"></span>
         ${S.infoTip('bau-how', "How Today's BAU is filled in", html`
           <span>Roles come from the Proci rota: <b>Main Proci</b> holds the Severity Line (Proci + Sev), the <b>Proci Backup</b> does QM.</span>
@@ -354,11 +357,11 @@
         <button class="btn ghost sm" data-click="sched.bauCopy">${icon('copy', 14)}Copy for Teams</button>
       </div>
       <div class="tbl-wrap"><table class="tbl bau-tbl">
-        <thead><tr><th>Name</th><th>${t.win.a}</th><th>${t.weekend ? '' : t.win.b}</th></tr></thead>
-        <tbody>${t.rows.map((x) => html`<tr data-key="${x.soeid}" class="${cls(x.span && 'bau-away')}">
-          <td class="nowrap">${x.name}${me && x.soeid === me.soeid && html` <span class="muted small">(you)</span>`}</td>
-          ${x.span ? html`<td colspan="2" class="bau-span">${x.span}</td>`
-            : html`<td class="${cls(x.a === '—' && 'muted')}" title="${x.tip}">${x.a}</td><td class="${cls(!x.b && 'bau-off')}">${x.b || ''}</td>`}
+        <thead><tr><th>Name</th><th><span class="bau-win">${icon('clock', 13)}${t.win.a}</span></th><th>${!t.weekend && html`<span class="bau-win">${icon('clock', 13)}${t.win.b}</span>`}</th></tr></thead>
+        <tbody>${t.rows.map((x) => html`<tr data-key="${x.soeid}" class="${cls(x.span && 'bau-away', me && x.soeid === me.soeid && 'bau-me')}">
+          <td class="nowrap"><span class="row tight" style="flex-wrap:nowrap"><span class="avatar bau-av">${S.initials(x.name)}</span><span>${x.name}${me && x.soeid === me.soeid && html` <span class="muted small">(you)</span>`}</span></span></td>
+          ${x.span ? html`<td colspan="2" class="bau-span"><span class="bau-leave">${x.span}</span></td>`
+            : html`<td>${bauChip(x.a, x.tip)}</td><td class="${cls(!x.b && 'bau-off')}">${x.b ? bauChip(x.b) : ''}</td>`}
         </tr>`)}</tbody>
       </table></div>
     </section>`
@@ -543,7 +546,7 @@ ${t.rows.map((x) => `<tr><td style="${td};text-align:left">${esc(x.name.split(' 
     })
   }
 
-  // ---------- Roster & access (real) ----------
+  // ---------- Team: Today's BAU and the roster (real) ----------
   // data/roster.json on the host is the source; Scope reads it, it doesn't edit it.
   // Team roster → In queue (lead, 2026-11-27): a switch per person for today's hand-out, and
   // a ticket limit when it's on. Signing in puts them in; on leave = out. Anyone on the
@@ -571,15 +574,10 @@ ${t.rows.map((x) => `<tr><td style="${td};text-align:left">${esc(x.name.split(' 
     const pres = todayPresence(today)
     const Qv = S.queue ? S.queue.view() : { tickets: [] }
     const all = qm.roster.slice().sort((a, b) => (a.active === false) - (b.active === false) || a.name.localeCompare(b.name))
-    const active = all.filter((p) => p.active !== false)
     const canQueue = !!me // anyone on the roster (lead, 2026-12-02)
+    // Team tab (lead, 2026-12-17): Today's BAU on top, then the roster. No KPI tiles.
     return html`<div class="stack" style="gap:16px">
-      <section class="grid g-kpi">
-        ${S.kpi({ label: 'Active people', icon: 'team', value: active.length, foot: `${active.filter((p) => p.accessRole === 'Lead').length} leads · ${all.length - active.length} inactive` })}
-        ${S.kpi({ label: 'Signed in today', icon: 'clock', tone: 'good', value: pres.size })}
-        ${S.kpi({ label: 'On leave today', icon: 'cal', tone: 'azure', value: active.filter((p) => planFor(p.soeid, today).role === 'LEAVE').length })}
-        ${S.kpi({ label: 'Open tickets on people', icon: 'alert', tone: 'navy', value: Qv.tickets.filter((t) => S.queue.isOpen(t) && S.queue.owner(t)).length })}
-      </section>
+      ${bauCard()}
       <div class="card">
         <div class="card-h"><h3>Team roster</h3><span class="muted small">From <span class="code-chip">data\\roster.json</span> on the host${lead ? '. To add someone, change an access role or mark a leaver, edit that file and reload.' : ''}</span><span class="spacer"></span>
           <span class="rs-legend small muted"><span><span class="rs-dot on"></span>Online, in queue</span><span><span class="rs-dot queued"></span>In queue, not signed in</span><span><span class="rs-dot"></span>Offline</span></span></div>
@@ -649,20 +647,19 @@ ${t.rows.map((x) => `<tr><td style="${td};text-align:left">${esc(x.name.split(' 
     if (S.queue) {
       const v = S.queue.view()
       const open = v.tickets.filter(S.queue.isOpen)
-      // Upload reminder (QM duty): once the export is older than the reminder, today's
-      // Proci Backup (Weekend Support at the weekend) and the leads are told first; once it is
-      // older than twice the reminder (Stale), everyone is.
-      const ih = S.queue.importHealth(v, now)
-      if (v.latest && ih.tone !== 'good') {
-        const r = R().dayRoles(today)
-        const qmOwner = r.weekend || r.backup
-        const stale = ih.tone === 'crit'
+      // Upload reminder (QM duty, S.queue.qmDuty): once the export is due, today's Proci
+      // Backup (Weekend Support at the weekend) and the leads are told first, from the
+      // Backup's shift start at the earliest; one reminder period later, everyone is.
+      const dq = S.queue.qmDuty(v, now)
+      if (dq.due) {
+        const qmOwner = dq.owner
+        const stale = dq.everyone
         if (stale || lead || me.soeid === qmOwner) {
-          const mins = Math.floor(ih.age / 60e3)
+          const mins = Math.floor((dq.age || 0) / 60e3)
           const ago = mins < 120 ? `${mins} min` : mins < 2880 ? `${Math.floor(mins / 60)} h` : `${Math.floor(mins / 1440)} days`
           const who = me.soeid === qmOwner ? 'You own QM today: load' : qmOwner ? `${first(qmOwner)} owns QM today. Anyone can load` : 'Load'
-          // The id changes with each load and once more when the data turns Stale, so the bell rings again.
-          out.push({ id: `upload|${v.latest.at}|${ih.tone}`, group: 'action', kind: 'sla', tone: stale ? 'crit' : 'warn', title: `ServiceNow data is ${stale ? 'stale' : 'due'}: last loaded ${ago} ago`, sub: `${who} a fresh export (reminder every ${v.settings.uploadReminder} min)`, at: now - 19, page: 'home' })
+          // The id changes with each load, each day and once more when everyone is told, so the bell rings again.
+          out.push({ id: `upload|${dq.key}|${stale ? 'all' : 'qm'}`, group: 'action', kind: 'sla', tone: stale ? 'crit' : 'warn', title: v.latest ? `ServiceNow data is ${stale ? 'overdue' : 'due'}: last loaded ${ago} ago` : `No ServiceNow export loaded yet${stale ? ' (overdue)' : ''}`, sub: `${who} a fresh export (reminder every ${v.settings.uploadReminder} min)`, at: now - 19, page: 'home' })
         }
       }
       const waiting = open.filter((t) => !S.queue.owner(t))
@@ -704,7 +701,7 @@ ${t.rows.map((x) => `<tr><td style="${td};text-align:left">${esc(x.name.split(' 
         const key = `mine|${ev.by}|${e.range || e.day}|${e.shift}`
         if (!bursts.has(key)) { bursts.set(key, 1); const [a, b] = String(e.range || `${e.day}|${e.day}`).split('|'); out.push({ id: `ev|${ev.seq}`, group: 'action', kind: 'shift', tone: 'accent', title: `${who} set your shift to ${e.shift ? S.shiftLabel(e.shift) : 'your usual one'}`, sub: a === b ? fd(a) : `${fd(a)} – ${fd(b)}`, at: ev.at, ...sched }) }
       }
-      else if (e.type === 'queueSet' && e.day === today && e.soeid === me.soeid) out.push({ id: `ev|${ev.seq}`, group: 'action', kind: 'shift', tone: 'accent', title: e.on === true ? `${who} put you in today's queue` : e.on === false ? `${who} took you out of today's queue` : `${who} set your ticket limit${e.limit ? ` to ${e.limit}` : ' off'} for today`, sub: e.on === false ? 'You won\'t get new tickets today until someone switches you back on in Team Management → Roster.' : '', at: ev.at, ...sched })
+      else if (e.type === 'queueSet' && e.day === today && e.soeid === me.soeid) out.push({ id: `ev|${ev.seq}`, group: 'action', kind: 'shift', tone: 'accent', title: e.on === true ? `${who} put you in today's queue` : e.on === false ? `${who} took you out of today's queue` : `${who} set your ticket limit${e.limit ? ` to ${e.limit}` : ' off'} for today`, sub: e.on === false ? 'You won\'t get new tickets today until someone switches you back on in Team Management → Team.' : '', at: ev.at, ...sched })
       else if (e.type === 'queueSet' && e.day === today) push('shift', e.on === true ? `${who} put ${first(e.soeid)} in today's queue` : e.on === false ? `${who} took ${first(e.soeid)} out of today's queue` : `${who} set ${first(e.soeid)}'s ticket limit${e.limit ? ` to ${e.limit}` : ' off'}`, '')
       else if (e.type === 'ticketsImported' && (e.queue || 'inc') === 'inc' && (e.part || 1) === 1 && ev.at > now - 12 * 3600e3) {
         const mine = (S.queue ? S.queue.view().tickets : []).filter((t) => t.to === me.soeid && t.assignedAt >= ev.at && t.assignedAt < ev.at + 5 * 60e3).length

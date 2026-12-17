@@ -183,6 +183,7 @@
     Q().importModal(me)
     const healthState = !m.open.length ? undefined : m.sla ? 'crit' : m.slo ? 'warn' : 'good' // nothing open: neutral, not "100% healthy"
     return html`
+      ${Q().qmDutyBanner(me)}
       <section class="grid g-kpi home-top" aria-label="Queue health">
         ${S.kpi({ label: 'Open incidents', icon: 'alert', value: m.open.length, state: m.p1 ? 'crit' : undefined,
           info: html`<span>Open tickets in the latest ServiceNow export that aren't tagged Resolved or Transferred in Scope.</span>`,
