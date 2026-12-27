@@ -81,6 +81,7 @@ $MergedCount = 0
 $ShareOk = $true      # false while the data folder can't be reached
 $AtRe = [regex]'"at":(\d+)'
 $EidRe = [regex]'"eid":"([^"\\]+)"'
+$SeqRe = [regex]'^\{"seq":("[^"\\]*"|\d+)'
 
 function Read-NewLines([string]$path) {
   $entry = $Files[$path]
@@ -121,7 +122,11 @@ function Sync-Log {
     foreach ($p in $ev) { $paths.Add($p) }
     $changed = $false
     foreach ($p in @($Files.Keys)) { if (-not $paths.Contains($p)) { $Files.Remove($p); $changed = $true } }
-    foreach ($p in $paths) { if (Read-NewLines $p) { $changed = $true } }
+    foreach ($p in $paths) {
+      # One file busy for a moment (OneDrive uploading it, antivirus scanning it) isn't the
+      # folder being gone: read the rest now and that one next time.
+      try { if (Read-NewLines $p) { $changed = $true } } catch { }
+    }
     $script:ShareOk = $true
   } catch {
     # Network or VPN gone: keep serving the last log we read, and say so.
@@ -145,8 +150,17 @@ function Sync-Log {
   }
   $ka = $keys.ToArray(); $va = $vals.ToArray()
   [Array]::Sort($ka, $va, [System.StringComparer]::Ordinal)
-  $script:Merged = '[' + ($va -join ',') + ']'
-  $script:MergedCount = $va.Length
+  # Each event once: a sync tool's conflict copy (e.g. name-LAPTOP-1.jsonl) repeats a file's
+  # events under another name. seq is the event's id (its eid, or its old Scope Lite number).
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]'
+  $out = New-Object 'System.Collections.Generic.List[string]'
+  foreach ($l in $va) {
+    $m = $SeqRe.Match($l)
+    if ($m.Success -and -not $seen.Add($m.Groups[1].Value)) { continue }
+    $out.Add($l)
+  }
+  $script:Merged = '[' + ($out -join ',') + ']'
+  $script:MergedCount = $out.Count
 }
 
 # Resent events (same eid) are written once: remember the eids this computer has written.
@@ -167,7 +181,7 @@ function Append-Mine([string]$line) {
       $fs = New-Object System.IO.FileStream($MyFile, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
       try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush() } finally { $fs.Dispose() }
       return $true
-    } catch { if ($try -eq 5) { return $false }; Start-Sleep -Milliseconds (100 * $try) }
+    } catch { if ($try -eq 5) { return $false }; Start-Sleep -Milliseconds (200 * $try) }
   }
   return $false
 }

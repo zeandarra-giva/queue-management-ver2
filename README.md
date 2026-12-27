@@ -44,6 +44,20 @@ Scope Lite and the old QueueManager both need one person's laptop to run the ser
 
 `data\` is gitignored; real team data never goes into this repo.
 
+### When someone can't open the team share: use the Teams channel's Files
+
+If anyone on the team, such as a vendor colleague on a remote desktop, can't open the network share but is in the team's Teams channel, keep Scope QM in the channel's **Files** instead and sync it with OneDrive. Nobody writes anyone else's file, so OneDrive never has two versions of one file to merge. If it ever makes a conflict copy anyway, Scope QM counts each event once.
+
+1. **Lead, once:** in the Teams channel, open **Files** and create a folder **Scope QM**. Upload the whole app folder into it: code, `start.bat` and `data\`, including `roster.json` and, if you're coming from Scope Lite, `ops.jsonl`.
+2. **Everyone, once:** in Teams → Files → Scope QM, click **Sync**, or **Add shortcut to OneDrive**. The folder appears in File Explorer under the company's name.
+3. **Everyone, once:** in File Explorer, right-click the **Scope QM** folder and choose **Always keep on this device**, so the files are on the computer and not only in the cloud.
+4. **Every day:** double-click `start.bat` in your synced Scope QM folder.
+
+- **Everyone uses the same place.** If some people run it from the share and others from Teams, the two groups can't see each other's work. Switch the whole team at once.
+- Someone else's change takes up to about a minute to reach you, depending on OneDrive.
+- **Updates reach everyone automatically:** when the lead replaces the code files in the Teams folder, OneDrive delivers them. Never replace `data\`.
+- **Check first on the remote desktop:** the OneDrive sync client is there, the synced folder shows up in File Explorer, and `start.bat` runs from it. Some companies block `.bat` or `.ps1` files in SharePoint libraries.
+
 ### Keeping the app on your own disk (optional)
 
 If starting from the share is slow, copy `start.bat` and `app\` to your own disk and point it at the team's data folder:
@@ -89,7 +103,7 @@ Scope Lite only needed PowerShell on the host. Scope QM needs it on **every** la
 - [ ] Everyone can **create files** in `data\events\` on the share, not only read.
 - [ ] Two laptops at once: a ticket tagged on one shows on the other within about 15 seconds.
 - [ ] Laptop clocks agree (domain-joined laptops sync themselves). The merge orders events by each laptop's clock.
-- [ ] If the team folder is a OneDrive or SharePoint-synced folder rather than a network share, expect sync delays of up to a minute. It still works, because nobody writes anyone else's file.
+- [ ] If you use the Teams channel's Files (see above), run the same checks on the vendor's remote desktop.
 
 ## What's in it, and what isn't
 
