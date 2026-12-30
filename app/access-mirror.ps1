@@ -37,7 +37,14 @@ function Open-Access([string]$file) {
   $conn.Open()
   return $conn
 }
-function Close-Access($conn) { if ($conn) { try { $conn.Close() } catch { }; try { $conn.Dispose() } catch { } } }
+function Close-Access($conn) {
+  if (-not $conn) { return }
+  try { $conn.Close() } catch { }
+  try { $conn.Dispose() } catch { }
+  # The driver holds the file until .NET cleans up the finished commands too. Do it now, so
+  # the file can be moved, backed up or compacted straight away.
+  [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+}
 
 function New-AccessFile([string]$file) {
   $cat = New-Object -ComObject ADOX.Catalog

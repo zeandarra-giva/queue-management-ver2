@@ -24,7 +24,7 @@ if ($ShareDir) {
 }
 $file = Join-Path $share 'ScopeQM.accdb'
 
-$script:passed = 0; $script:failed = 0
+$script:passed = 0; $script:failed = 0; $script:held = 'more than 20'
 function Check([string]$what, [scriptblock]$test) {
   try { $ok = [bool](& $test); $why = '' } catch { $ok = $false; $why = ' ' + $_.Exception.Message.Replace($share, '<folder>').Replace($local, '<temp>') }
   if ($ok) { $script:passed++; Write-Host "  PASS  $what" -ForegroundColor Green } else { $script:failed++; Write-Host "  FAIL  $what$why" -ForegroundColor Red }
@@ -79,7 +79,16 @@ try {
     $c = Open-Access $file
     try { $at -and (Get-Meta $c 'RosterAt') -eq $at } finally { Close-Access $c }
   }
-  Check 'a lost file is rebuilt from the event files' { [System.IO.File]::Delete($file); (Invoke-MirrorPass $a $file).Copied -eq $script:n -and (Rows) -eq $script:n }
+  Check 'a lost file is rebuilt from the event files' {
+    # Antivirus or the server can hold a file for a moment after it's closed: wait up to 20 s.
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+      try { [System.IO.File]::Delete($file); break }
+      catch { if ($sw.Elapsed.TotalSeconds -gt 20) { throw }; Start-Sleep -Milliseconds 250 }
+    }
+    $script:held = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    (Invoke-MirrorPass $a $file).Copied -eq $script:n -and (Rows) -eq $script:n
+  }
   Check 'a computer that can''t open the folder skips it' { (Invoke-MirrorPass (New-MirrorState $data) (Join-Path $local 'nowhere/ScopeQM.accdb')).State -eq 'away' }
 
   Write-Host '  ...two copies running at the same time'
@@ -109,6 +118,7 @@ try {
   Write-Host "New file with $Events events: $($script:t1.Sec) s"
   Write-Host "50 events: $($script:t2.Sec) s"
   Write-Host "1 event: $($script:t3.Sec) s"
+  Write-Host "File let go after: $($script:held) s"
 } finally {
   [GC]::Collect(); [GC]::WaitForPendingFinalizers()
   foreach ($d in @($share, $local)) { if ($d -match 'scope-test-[0-9a-f]{8}$' -and [System.IO.Directory]::Exists($d)) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
