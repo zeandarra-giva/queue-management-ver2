@@ -10,6 +10,11 @@ $ErrorActionPreference = 'Stop'
 $MirrorFile = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../app/access-mirror.ps1'))
 if (-not [System.IO.File]::Exists($MirrorFile)) { Write-Host 'Keep this in tools\access-test of the cloned repo: it tests app\access-mirror.ps1.'; exit 1 }
 . $MirrorFile -Library
+function Read-Cell($conn, [string]$table, [string]$key, [string]$col) {
+  $cmd = $conn.CreateCommand(); $cmd.CommandText = "SELECT [$col] FROM [$table] WHERE [$($MirrorReports[$table][0].Split(':')[0])] = ?"
+  Add-Param $cmd 'VarWChar' $key
+  return $cmd.ExecuteScalar()
+}
 if ($Fake) { $Fake = [System.IO.Path]::GetFullPath($Fake); . $Fake }
 
 $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -41,6 +46,26 @@ function Write-Events([string]$who, [int]$count) {
   [System.IO.File]::AppendAllText((Join-Path $data "events/$who.jsonl"), $sb.ToString(), $MirrorUtf8)
 }
 function Rows { $c = Open-Access $file; try { return Get-RowCount $c } finally { Close-Access $c } }
+
+# Report rows the way js\reports.js sends them: $count tickets, one history row each, one day.
+function New-Report([int]$count, [string]$tag, [int64]$events) {
+  $t = [char]9
+  $rows = New-Object System.Collections.Generic.List[string]
+  for ($i = 1; $i -le $count; $i++) {
+    $inc = 'INC' + (1000000 + $i); $mk = if ($i -eq 1) { $tag } else { 'Assigned' }
+    $rows.Add((@('Tickets', $inc, "m$mk", 'Printer is offline', '3 - Moderate', 'inc', 'Standard INC', '2026-12-30 08:00:00', '2026-12-30 08:05:00', 'Sample Lead', 'XX00001', '2026-12-30 08:05:10', $mk, '2026-12-30 10:05:10', '', '0', '120', '', '2h 00m', '', '1', 'Sample Group', 'In Progress') -join $t))
+    $rows.Add((@('TicketHistory', "$inc-0001", 'm1', $inc, '2026-12-30 08:05:00', 'Loaded', 'first seen in an export', '', '', 'Sample Lead', 'XX00001', '') -join $t))
+  }
+  # One row in every other table, so each one's columns are tried against real Access.
+  foreach ($n in $MirrorReports.Keys) {
+    if ($n -eq 'Tickets' -or $n -eq 'TicketHistory' -or $n -eq 'EndOfDay') { continue }
+    $cells = @($MirrorReports[$n] | Select-Object -Skip 1 | ForEach-Object { switch ($_.Split(':')[1][0]) { 'D' { '2026-12-30 08:00:00' } 'N' { '7' } 'Y' { '1' } 'M' { 'y' * 400 } default { 'text' } } })
+    $rows.Add((@($n, 'sample-1', 'm1') + $cells) -join $t)
+  }
+  $rows.Add((@('EndOfDay', '2026-12-30|XX00001', "m$count", '2026-12-30 00:00:00', 'Sample Lead', 'XX00001', $count, 0, 0, 0, 0, 0, 0, 0, $count) -join $t))
+  return @{ Id = [guid]::NewGuid().ToString('N'); Events = $events; Parts = @(($rows -join "`n")) }
+}
+function Cell([string]$table, [string]$key, [string]$col) { $c = Open-Access $file; try { return Read-Cell $c $table $key $col } finally { Close-Access $c } }
 
 try {
   Write-Host "Scope QM: Access copy test, $(if ($ShareDir) { 'shared drive' } else { 'temp folder only' }). It can take a few minutes."
@@ -91,6 +116,38 @@ try {
   }
   Check 'a computer that can''t open the folder skips it' { (Invoke-MirrorPass (New-MirrorState $data) (Join-Path $local 'nowhere/ScopeQM.accdb')).State -eq 'away' }
 
+  Write-Host '  ...report tables'
+  Check 'fills the report tables' {
+    $a.Report = New-Report 300 'Assigned' 1000
+    $script:t4 = Timed { Invoke-MirrorPass $a $file }
+    (Cell 'EndOfDay' '2026-12-30|XX00001' 'TotalHandled') -eq 300 -and (Cell 'Tickets' 'INC1000300' 'AssignedTo') -eq 'Sample Lead' -and (Cell 'Tickets' 'INC1000300' 'AnalystMinutes') -eq 120 -and (Cell 'TicketHistory' 'INC1000001-0001' 'ActionType') -eq 'Loaded'
+  }
+  Check "every one of the $($MirrorReports.Count) report tables took a row" {
+    $c = Open-Access $file
+    try { $empty = @($MirrorReports.Keys | Where-Object { (Get-RowMarks $c $_).Count -eq 0 }) } finally { Close-Access $c }
+    if ($empty.Count) { throw "empty: $($empty -join ', ')" }
+    $true
+  }
+  Check 'updates one ticket and removes one that is gone' {
+    $a.Report = New-Report 299 'Resolved' 1001
+    $script:t5 = Timed { Invoke-MirrorPass $a $file }
+    (Cell 'Tickets' 'INC1000001' 'CurrentTag') -eq 'Resolved' -and -not (Cell 'Tickets' 'INC1000300' 'AssignedTo') -and (Cell 'EndOfDay' '2026-12-30|XX00001' 'TotalHandled') -eq 299
+  }
+  Check 'a computer that is behind can''t put old rows back' {
+    $b.Report = New-Report 300 'Assigned' 1000; [void](Invoke-MirrorPass $b $file)
+    (Cell 'Tickets' 'INC1000001' 'CurrentTag') -eq 'Resolved'
+  }
+  Check 'a second computer carries on from there' {
+    $b.Report = New-Report 299 'On Hold' 1002; [void](Invoke-MirrorPass $b $file)
+    $a.Report = New-Report 299 'Transferred' 1003; [void](Invoke-MirrorPass $a $file)
+    (Cell 'Tickets' 'INC1000001' 'CurrentTag') -eq 'Transferred'
+  }
+  Check 'a file from before the report tables gets them' {
+    $c = Open-Access $file; try { Set-Meta $c 'ReportVersion' 'old' } finally { Close-Access $c }
+    $st = New-MirrorState $data; $st.Report = New-Report 5 'Assigned' 10; [void](Invoke-MirrorPass $st $file)
+    (Cell 'EndOfDay' '2026-12-30|XX00001' 'TotalHandled') -eq 5 -and (Rows) -eq $script:n
+  }
+
   Write-Host '  ...two copies running at the same time'
   Check 'two at once: every event arrives exactly once' {
     $work = {
@@ -118,6 +175,8 @@ try {
   Write-Host "New file with $Events events: $($script:t1.Sec) s"
   Write-Host "50 events: $($script:t2.Sec) s"
   Write-Host "1 event: $($script:t3.Sec) s"
+  Write-Host "300 tickets into the report tables: $($script:t4.Sec) s"
+  Write-Host "One ticket changed: $($script:t5.Sec) s"
   Write-Host "File let go after: $($script:held) s"
 } finally {
   [GC]::Collect(); [GC]::WaitForPendingFinalizers()

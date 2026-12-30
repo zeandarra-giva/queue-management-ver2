@@ -730,7 +730,7 @@ ${t.rows.map((x) => `<tr><td style="${td};text-align:left">${esc(x.name.split(' 
   }
 
   S.liveNotifications = liveNotifications
-  S.schedule = { bauRows, bauCard, coverage, defaultShifts, rosterPanel, real, planFor, plannedShift, todayPresence, schedulePanel, attendancePanel, editModal, showWeek, weekPreview, _test: { fold } }
+  S.schedule = { view, bauRows, bauCard, coverage, defaultShifts, rosterPanel, real, planFor, plannedShift, todayPresence, schedulePanel, attendancePanel, editModal, showWeek, weekPreview, _test: { fold } }
 
   // Change one person's day (from the cell menu). brush: EARLY, LATE, LEAVE or CLEAR.
   async function setDay(soeid, day, brush) {

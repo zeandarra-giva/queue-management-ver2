@@ -238,7 +238,8 @@ if (-not $NoBrowser) { Start-Process $url }
 # ---------- Access copy, for reports ----------
 # Off unless the data folder has access-path.txt. It runs in the background of this window,
 # so a slow shared drive never holds up the app. See access-mirror.ps1.
-$Mirror = [hashtable]::Synchronized(@{ Stop = $false; State = 'off'; Message = ''; Copied = 0 })
+$Mirror = [hashtable]::Synchronized(@{ Stop = $false; State = 'off'; Message = ''; Copied = 0; Report = $null })
+$ReportIn = @{ Id = ''; Parts = $null } # the page's report rows, while their parts arrive
 $MirrorPs = $null; $MirrorRun = $null; $MirrorSaid = ''
 if ($env:OS -eq 'Windows_NT') {
   try {
@@ -288,9 +289,11 @@ function Read-Request($client) {
   $parts = $lines[0] -split ' '
   $len = 0
   $hostHdr = ''
+  $origin = ''
   foreach ($l in $lines) {
     if ($l -match '^(?i)content-length:\s*(\d+)') { $len = [int]$Matches[1] }
     if ($l -match '^(?i)host:\s*(\S+)') { $hostHdr = $Matches[1] }
+    if ($l -match '^(?i)origin:\s*(\S+)') { $origin = $Matches[1] }
   }
   if ($len -gt $MaxBody) { return @{ Method = $parts[0]; Path = $parts[1]; Host = $hostHdr; TooBig = $true } }
   $bodyStart = $headerEnd + 4
@@ -301,7 +304,7 @@ function Read-Request($client) {
     if ($n -le 0) { break }
     $body.Write($buf, 0, $n)
   }
-  return @{ Method = $parts[0]; Path = $parts[1]; Host = $hostHdr; Body = $Utf8.GetString($body.ToArray()); TooBig = $false }
+  return @{ Method = $parts[0]; Path = $parts[1]; Host = $hostHdr; Origin = $origin; Body = $Utf8.GetString($body.ToArray()); TooBig = $false }
 }
 
 function Handle($client) {
@@ -316,10 +319,30 @@ function Handle($client) {
   # Only pages opened from this computer's own address may call the API, so a web page
   # elsewhere can't post into the team's log through the browser.
   if ($path.StartsWith('/api/') -and $req.Host -notmatch '^(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Text $stream 403 'Forbidden' 'Open the app at http://127.0.0.1.'; return }
+  if ($path.StartsWith('/api/') -and $req.Origin -and $req.Origin -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Text $stream 403 'Forbidden' 'Only the Scope QM page can do that.'; return }
   if ($path -eq '/api/health') {
     Sync-Log
     $h = @{ ok = $true; share = $ShareOk; files = $Files.Count; events = $MergedCount; writer = $WriterId; access = $Mirror.State }
     Send-Text $stream 200 'OK' (ConvertTo-Json -InputObject $h -Compress) 'application/json; charset=utf-8'
+    return
+  }
+  # The page's report rows (js\reports.js), kept here until access-mirror.ps1 saves them.
+  if ($path -eq '/api/reports') {
+    if ($req.Method -eq 'GET') { Send-Text $stream 200 'OK' (ConvertTo-Json -InputObject @{ on = ($Mirror.State -eq 'ok') } -Compress) 'application/json; charset=utf-8'; return }
+    if ($req.Method -ne 'POST') { Send-Text $stream 405 'Method Not Allowed' 'Use GET or POST.'; return }
+    $nl = $req.Body.IndexOf("`n")
+    $head = if ($nl -ge 0) { $req.Body.Substring(0, $nl) } else { $req.Body }
+    if ($head -notmatch '^([a-z0-9]{6,40})\t(\d{1,4})\t(\d{1,4})\t(\d{1,9})$') { Send-Text $stream 400 'Bad Request' 'Not report rows.'; return }
+    $id = $Matches[1]; $part = [int]$Matches[2]; $parts = [int]$Matches[3]; $count = [int64]$Matches[4]
+    if ($part -lt 1 -or $part -gt $parts) { Send-Text $stream 400 'Bad Request' 'Not report rows.'; return }
+    if ($ReportIn.Id -ne $id) { $ReportIn.Id = $id; $ReportIn.Parts = New-Object string[] $parts }
+    if ($ReportIn.Parts.Length -ne $parts) { Send-Text $stream 400 'Bad Request' 'Not report rows.'; return }
+    $ReportIn.Parts[$part - 1] = if ($nl -ge 0) { $req.Body.Substring($nl + 1) } else { '' }
+    if (@($ReportIn.Parts | Where-Object { $null -eq $_ }).Count -eq 0) {
+      $Mirror.Report = @{ Id = $id; Events = $count; Parts = $ReportIn.Parts }
+      $ReportIn.Id = ''; $ReportIn.Parts = $null
+    }
+    Send-Text $stream 200 'OK' '{"ok":true}' 'application/json; charset=utf-8'
     return
   }
   if ($path -eq '/api/roster') {

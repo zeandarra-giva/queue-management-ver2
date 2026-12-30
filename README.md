@@ -73,7 +73,11 @@ Scope QM can keep a live copy of the log in an Access file, so reports can be bu
 - **Test first:** on a work laptop, run `tools\access-test\test-access.bat -ShareDir "<shared drive folder>"`. It uses made-up data and deletes it afterwards.
 - **Turn it on:** in `data\`, create `access-path.txt` with one line: a shared drive folder where teammates can create files. A `\\server\...` path is safest, because drive letters can differ between laptops. **Never a folder that Teams or OneDrive syncs**, which can corrupt an Access file. Delete `access-path.txt` to turn it off.
 - Every running copy looks for new events about every 30 seconds, and one computer copies at a time. Someone who can't open the shared drive can still use Scope QM: teammates' computers copy their events.
-- **Tables:** `Events` (one row per event; `Body` is the whole event, `AtUtc` is UTC), `People` (the roster) and `Meta` (Scope QM's own notes: leave it alone). Add your own queries, but don't edit these tables.
+- **Tables to report from** (local time, same numbers as the app):
+  - `Tickets`: one row per INC, with `QueuedAt`, `AssignedTo`, `AssignedAt`, `CurrentTag`, `TaggedAt` and `FinishedAt`. `WaitMinutes` is queue to assigned, `AnalystMinutes` assigned to finished, `E2EMinutes` queue to finished. Finished means tagged Resolved or Transferred; until then the last two are blank.
+  - `TicketHistory`, `EndOfDay` and 13 more: notes, 3-Strike, manual entries, queues, imports, shifts, rota, leave and settings. `docs/ACCESS-TABLES.md` lists them all and how they join.
+- **Behind them:** `Events` (the whole log; `Body` is the full event, `AtUtc` is UTC), `People` (the roster) and `Meta` (Scope QM's own notes: leave it alone). Add your own queries, but don't edit any of these tables: Scope QM overwrites changes.
+- The report tables fill while someone who can open the shared drive has the Scope QM page open and in view, usually within a couple of minutes.
 - **If the file is lost or damaged,** rename it. The next copy builds a new one from the event files. Your own queries stay in the renamed file, so keep a backup.
 - The small window says whether the copy is on. If it has a problem, the queue isn't affected.
 

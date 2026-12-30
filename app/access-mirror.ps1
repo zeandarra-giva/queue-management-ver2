@@ -15,6 +15,9 @@
 # The shared drive is slow (about half a second per separate insert), so events go in as
 # batches, one transaction each, and a new file is built on this computer's disk, then copied.
 #
+# Events is the whole log. The rest ($MirrorReports) are the readable tables: the page
+# works them out (js\reports.js) with the app's own rules and server.ps1 passes them on.
+#
 # Windows PowerShell 5.1, ASCII only. tools\access-test loads this file with -Library.
 param(
   [hashtable]$Status,
@@ -27,6 +30,37 @@ $MirrorProvider = 'Microsoft.ACE.OLEDB.12.0'
 $MirrorBatchRows = 500
 $MirrorBatchChars = 2000000   # Access runs out of locks if one transaction gets too big
 $MirrorRecheckMin = 10        # look inside the file this often even with nothing to copy
+
+# The report tables: what js\reports.js works out, one clean table each. Every line it sends is
+# table, key, mark, then these columns in this order. T<n> = text, M = long text, D = local date and time,
+# N = whole number, Y = yes/no. Change them together with js\reports.js and raise the version:
+# the tables are then made again from scratch, which loses nothing.
+$MirrorReportVersion = '1'
+$MirrorReports = @{
+  # Tickets
+  Tickets = @('Incident:T40', 'ShortDescription:T255', 'Priority:T40', 'QueueId:T40', 'QueueName:T120', 'CreatedAt:D', 'QueuedAt:D', 'AssignedTo:T120', 'AssignedToSoeid:T32', 'AssignedAt:D', 'CurrentTag:T20', 'TaggedAt:D', 'FinishedAt:D', 'WaitMinutes:N', 'AnalystMinutes:N', 'E2EMinutes:N', 'AnalystTime:T20', 'E2ETime:T20', 'IsOpen:Y', 'AssignmentGroup:T120', 'ServiceNowState:T40')
+  TicketHistory = @('HistoryKey:T80', 'Incident:T40', 'HappenedAt:D', 'ActionType:T30', 'Details:T255', 'AssignedTo:T120', 'TagSet:T20', 'DoneBy:T120', 'DoneBySoeid:T32', 'NoteText:T255')
+  TicketNotes = @('NoteKey:T80', 'Incident:T40', 'WrittenAt:D', 'WrittenBy:T120', 'WrittenBySoeid:T32', 'NoteText:M')
+  StrikeAssignments = @('StrikeKey:T120', 'Incident:T40', 'WorkDay:D', 'QueueId:T40', 'QueueName:T120', 'AssignedTo:T120', 'AssignedToSoeid:T32', 'AssignedAt:D', 'ByHand:Y', 'AssignedBy:T120', 'AssignedBySoeid:T32', 'ReasonText:T255')
+  StrikeAttempts = @('StrikeKey:T120', 'Incident:T40', 'WorkDay:D', 'QueueId:T40', 'StrikeNumber:N', 'WasReached:Y', 'AttemptedAt:D', 'AttemptedBy:T120', 'AttemptedBySoeid:T32')
+  ManualEntries = @('EntryId:T64', 'Incident:T40', 'HandledAt:D', 'LoggedAt:D', 'Analyst:T120', 'Soeid:T32', 'AssignmentGroup:T120', 'ActionsTaken:M', 'ReasonText:M', 'EntryStatus:T20', 'DecidedBy:T120', 'DecidedAt:D', 'DecisionNote:T255')
+  # Queues and loads
+  Queues = @('QueueId:T40', 'QueueName:T120', 'QueueKind:T20', 'IsActive:Y', 'IsPriority:Y', 'WindowStart:T10', 'WindowEnd:T10', 'CutoffMinutes:N', 'Keywords:M', 'AssignmentGroups:M', 'DedicatedTo:T120', 'DedicatedRole:T30', 'SloHours:T10', 'SlaHours:T10', 'ServiceNowView:M')
+  Imports = @('ImportId:T64', 'QueueId:T40', 'QueueName:T120', 'FileName:T255', 'RowsInFile:N', 'NewTickets:N', 'UpdatedTickets:N', 'LoadedBy:T120', 'LoadedBySoeid:T32', 'LoadedAt:D', 'WasUndone:Y')
+  QueueMembership = @('MemberKey:T60', 'WorkDay:D', 'Analyst:T120', 'Soeid:T32', 'InQueue:T10', 'TicketLimit:N', 'ChangedBy:T120', 'ChangedAt:D')
+  Settings = @('SettingKey:T64', 'SettingName:T255', 'SettingValue:M', 'ChangedBy:T120', 'ChangedAt:D')
+  # People's time
+  ShiftSignins = @('SigninKey:T60', 'WorkDay:D', 'Analyst:T120', 'Soeid:T32', 'DutyRole:T30', 'ShiftName:T30', 'FirstSignInAt:D', 'LastChangeAt:D', 'WasEdited:Y', 'EditReason:T255')
+  ShiftPlans = @('PlanKey:T60', 'WeekStart:D', 'Analyst:T120', 'Soeid:T32', 'ShiftName:T30')
+  ShiftDays = @('ShiftKey:T60', 'WorkDay:D', 'Analyst:T120', 'Soeid:T32', 'ShiftName:T30')
+  RotaWeeks = @('WeekKey:T20', 'WeekStart:D', 'ProciName:T120', 'ProciSoeid:T32', 'IsOneOff:Y')
+  Leave = @('LeaveId:T64', 'Analyst:T120', 'Soeid:T32', 'FirstDay:D', 'LastDay:D', 'NoteText:T255', 'IsCancelled:Y', 'AddedBy:T120', 'AddedAt:D')
+  # Summary
+  EndOfDay = @('DayKey:T60', 'WorkDay:D', 'Analyst:T120', 'Soeid:T32', 'IncGiven:N', 'IncClosed:N', 'IncOnHold:N', 'ManualVerified:N', 'StrikeGiven:N', 'StrikeFinished:N', 'StrikeNotFinished:N', 'StrikePending:N', 'TotalHandled:N')
+}
+# The ones people open first are filled first; the rest follow in name order.
+$MirrorReportOrder = @('EndOfDay', 'Tickets') + @($MirrorReports.Keys | Where-Object { $_ -ne 'EndOfDay' -and $_ -ne 'Tickets' -and $_ -ne 'TicketHistory' } | Sort-Object) + @('TicketHistory')
+$MirrorReportSeconds = 60     # then let go of the lock and carry on next time
 
 # ---------- Access ----------
 # Everything that touches the Access driver is in this section.
@@ -70,7 +104,8 @@ function New-AccessFile([string]$file) {
 
 function Add-Param($cmd, [string]$type, $value) {
   $p = $cmd.Parameters.Add("p$($cmd.Parameters.Count)", [System.Data.OleDb.OleDbType]$type)
-  if ($null -eq $value) { $p.Value = [DBNull]::Value } else { $p.Value = $value }
+  # Empty text goes in as Null: Access can refuse empty strings, and Is Null is easier to query.
+  if ($null -eq $value -or ($value -is [string] -and $value -eq '')) { $p.Value = [DBNull]::Value } else { $p.Value = $value }
 }
 
 function Get-Meta($conn, [string]$key) {
@@ -153,6 +188,75 @@ function Set-People($conn, $people, [string]$rosterAt) {
   }
 }
 
+function Initialize-ReportTables($conn) {
+  if ((Get-Meta $conn 'ReportVersion') -eq $MirrorReportVersion) { return }
+  foreach ($t in $MirrorReports.Keys) {
+    $cmd = $conn.CreateCommand(); $cmd.CommandText = "DROP TABLE [$t]"
+    try { [void]$cmd.ExecuteNonQuery() } catch { }   # not there yet
+    $cols = @($MirrorReports[$t] | ForEach-Object {
+        $n, $k = $_.Split(':')
+        $type = switch ($k[0]) { 'T' { "TEXT($($k.Substring(1)))" } 'M' { 'MEMO' } 'D' { 'DATETIME' } 'N' { 'LONG' } 'Y' { 'BIT' } }
+        "[$n] $type"
+      })
+    $cols[0] += " CONSTRAINT pk$t PRIMARY KEY"
+    $cmd = $conn.CreateCommand(); $cmd.CommandText = "CREATE TABLE [$t] ($($cols -join ', '), [SyncMark] TEXT(20))"
+    [void]$cmd.ExecuteNonQuery()
+  }
+  Set-Meta $conn 'ReportEvents' '0'
+  Set-Meta $conn 'ReportVersion' $MirrorReportVersion
+}
+
+# key -> mark for every row of a report table.
+function Get-RowMarks($conn, [string]$table) {
+  $marks = @{}
+  $key = $MirrorReports[$table][0].Split(':')[0]
+  $cmd = $conn.CreateCommand(); $cmd.CommandText = "SELECT [$key], [SyncMark] FROM [$table]"
+  $r = $cmd.ExecuteReader()
+  try { while ($r.Read()) { $marks[$r.GetString(0)] = [string]$r.GetValue(1) } } finally { $r.Close() }
+  return $marks
+}
+
+# Each change is @{ Key; Mark; Fields; Old }: Fields $null = delete, Old = the row is there now.
+# All of them or none.
+function Write-ReportRows($conn, [string]$table, $changes) {
+  $cols = $MirrorReports[$table]
+  $names = @($cols | ForEach-Object { $_.Split(':')[0] })
+  $kinds = @($cols | ForEach-Object { $_.Split(':')[1] })
+  $insert = "INSERT INTO [$table] ([$($names -join '], [')], [SyncMark]) VALUES ($((@('?') * ($names.Count + 1)) -join ', '))"
+  $inv = [System.Globalization.CultureInfo]::InvariantCulture
+  $tx = $conn.BeginTransaction()
+  try {
+    foreach ($c in $changes) {
+      if ($c.Old) {
+        $cmd = $conn.CreateCommand(); $cmd.Transaction = $tx
+        $cmd.CommandText = "DELETE FROM [$table] WHERE [$($names[0])] = ?"
+        Add-Param $cmd 'VarWChar' $c.Key
+        [void]$cmd.ExecuteNonQuery(); $cmd.Dispose()
+      }
+      if ($null -eq $c.Fields) { continue }
+      $cmd = $conn.CreateCommand(); $cmd.Transaction = $tx; $cmd.CommandText = $insert
+      Add-Param $cmd 'VarWChar' $c.Key
+      for ($i = 1; $i -lt $names.Count; $i++) {
+        $v = [string]$c.Fields[$i - 1]
+        switch ($kinds[$i][0]) {
+          'T' { Add-Param $cmd 'VarWChar' (Limit $v ([int]$kinds[$i].Substring(1))) }
+          'M' { Add-Param $cmd 'LongVarWChar' $v }
+          'N' { if ($v) { Add-Param $cmd 'Integer' ([int]$v) } else { Add-Param $cmd 'Integer' $null } }
+          'Y' { Add-Param $cmd 'Boolean' ($v -eq '1') }
+          'D' { if ($v) { Add-Param $cmd 'Date' ([DateTime]::ParseExact($v, 'yyyy-MM-dd HH:mm:ss', $inv)) } else { Add-Param $cmd 'Date' $null } }
+        }
+      }
+      Add-Param $cmd 'VarWChar' $c.Mark
+      [void]$cmd.ExecuteNonQuery(); $cmd.Dispose()
+    }
+    $tx.Commit()
+  } catch {
+    $err = $_
+    try { $tx.Rollback() } catch { }
+    throw $err
+  }
+}
+
 # ---------- Settings ----------
 # '' when the copy is off. Throws, in plain words, when the setting can't be used.
 function Get-AccessPath([string]$dataDir) {
@@ -184,10 +288,15 @@ function New-MirrorState([string]$dataDir) {
     Skipped = @{}         # seq -> events Access refused
     RosterAt = ''         # the roster.json we last checked against Access
     LastCheck = [DateTime]::MinValue
+    Report = $null        # the page's latest report rows, and the last ones we finished saving
+    ReportId = ''
+    ReportStamp = ''      # changes with every write, so another computer's is noticed
+    Marks = $null         # table -> key -> mark: what the report tables hold
   }
 }
 function Reset-Mirror($st) {
   $st.Offsets = @{}; $st.Pending = @{}; $st.Known = $null; $st.LastId = [int64]0; $st.FileId = ''; $st.RosterAt = ''
+  $st.ReportId = ''; $st.ReportStamp = ''; $st.Marks = $null
   $st.LastCheck = [DateTime]::MinValue
 }
 function Limit([string]$s, [int]$n) { if ($s.Length -gt $n) { return $s.Substring(0, $n) }; return $s }
@@ -315,6 +424,54 @@ function Copy-People($st, $conn) {
   $st.RosterAt = $r.At
 }
 
+# Bring the report tables in line with the page's latest rows, writing only what changed.
+# Returns $true when it's all there, $false when there is more to do next time.
+function Copy-Report($st, $conn) {
+  $rep = $st.Report
+  if (-not $rep -or $st.ReportId -eq $rep.Id) { return $true }
+  Initialize-ReportTables $conn
+  # A computer that hasn't synced everyone's latest events mustn't put older rows back.
+  if ([int64](Get-Meta $conn 'ReportEvents') -gt $rep.Events) { $st.ReportId = $rep.Id; return $true }
+  # Somebody else wrote since we last looked (or we never have): ask Access what's there.
+  $stamp = Get-Meta $conn 'ReportStamp'
+  if (-not $st.Marks -or $st.ReportStamp -ne $stamp) {
+    $st.Marks = @{}
+    foreach ($t in $MirrorReports.Keys) { $st.Marks[$t] = Get-RowMarks $conn $t }
+  }
+  $want = @{}; $todo = @{}
+  foreach ($t in $MirrorReports.Keys) { $want[$t] = @{}; $todo[$t] = New-Object System.Collections.ArrayList }
+  foreach ($part in $rep.Parts) {
+    foreach ($l in $part.Split([char]10)) {
+      $f = $l.Split([char[]]@([char]9), 4)
+      if ($f.Length -lt 4 -or -not $want.ContainsKey($f[0]) -or $want[$f[0]].ContainsKey($f[1])) { continue }
+      $t = $f[0]; $want[$t][$f[1]] = $true
+      $old = $st.Marks[$t][$f[1]]
+      if ($old -eq $f[2]) { continue }
+      $cells = $f[3].Split([char]9)
+      if ($cells.Length -ne $MirrorReports[$t].Count - 1) { throw "report rows for $t don't match this version. Reload the Scope QM page." }
+      [void]$todo[$t].Add(@{ Key = $f[1]; Mark = $f[2]; Fields = $cells; Old = ($null -ne $old) })
+    }
+  }
+  foreach ($t in $MirrorReports.Keys) {
+    foreach ($k in $st.Marks[$t].Keys) { if (-not $want[$t].ContainsKey($k)) { [void]$todo[$t].Add(@{ Key = $k; Mark = ''; Fields = $null; Old = $true }) } }
+  }
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $wrote = $false; $done = $true
+  foreach ($t in $MirrorReportOrder) {
+    for ($i = 0; $i -lt $todo[$t].Count; $i += $MirrorBatchRows) {
+      if ($sw.Elapsed.TotalSeconds -gt $MirrorReportSeconds -or ($Status -and $Status.Stop)) { $done = $false; break }
+      if (-not $wrote) { $st.ReportStamp = [guid]::NewGuid().ToString('N'); Set-Meta $conn 'ReportStamp' $st.ReportStamp; $wrote = $true }
+      $batch = $todo[$t].GetRange($i, [Math]::Min($MirrorBatchRows, $todo[$t].Count - $i))
+      Write-ReportRows $conn $t $batch
+      foreach ($c in $batch) { if ($null -eq $c.Fields) { $st.Marks[$t].Remove($c.Key) } else { $st.Marks[$t][$c.Key] = $c.Mark } }
+    }
+    if (-not $done) { break }
+  }
+  if (-not $wrote) { $st.ReportStamp = $stamp }
+  if ($done) { Set-Meta $conn 'ReportEvents' ([string]$rep.Events); $st.ReportId = $rep.Id }
+  return $done
+}
+
 # No file yet: build it here, where it's fast, then put it on the shared drive in one go.
 function Build-AccessFile($st, [string]$file) {
   $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('scope-access-' + [guid]::NewGuid().ToString('N') + '.accdb')
@@ -324,7 +481,7 @@ function Build-AccessFile($st, [string]$file) {
     $st.Known = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     Read-Events $st
     $conn = Open-Access $tmp
-    try { $n = Copy-Pending $st $conn; Copy-People $st $conn; $st.FileId = Get-Meta $conn 'FileId' } finally { Close-Access $conn }
+    try { $n = Copy-Pending $st $conn; Copy-People $st $conn; Initialize-ReportTables $conn; [void](Copy-Report $st $conn); $st.FileId = Get-Meta $conn 'FileId' } finally { Close-Access $conn }
     if ($Status -and $Status.Stop) { return 0 }
     [System.IO.File]::Copy($tmp, "$file.new", $true)
     [System.IO.File]::Move("$file.new", $file)
@@ -339,7 +496,8 @@ function Invoke-MirrorPass($st, [string]$file) {
   $rosterFile = Join-Path $st.DataDir 'roster.json'
   $rosterAt = if ([System.IO.File]::Exists($rosterFile)) { [System.IO.File]::GetLastWriteTimeUtc($rosterFile).ToString('yyyy-MM-dd HH:mm:ss') } else { $st.RosterAt }
   $recheck = ([DateTime]::UtcNow - $st.LastCheck).TotalMinutes -ge $MirrorRecheckMin
-  if ($st.Known -and $st.Pending.Count -eq 0 -and $rosterAt -eq $st.RosterAt -and -not $recheck -and [System.IO.File]::Exists($file)) { return @{ State = 'ok'; Copied = 0 } }
+  $reportDue = $st.Report -and $st.ReportId -ne $st.Report.Id
+  if ($st.Known -and -not $reportDue -and $st.Pending.Count -eq 0 -and $rosterAt -eq $st.RosterAt -and -not $recheck -and [System.IO.File]::Exists($file)) { return @{ State = 'ok'; Copied = 0 } }
 
   $lock = Open-MirrorLock $file
   if (-not $lock) { return @{ State = 'busy'; Copied = 0 } }
@@ -361,6 +519,8 @@ function Invoke-MirrorPass($st, [string]$file) {
       Read-Events $st
       $n = Copy-Pending $st $conn
       Copy-People $st $conn
+      Initialize-ReportTables $conn
+      [void](Copy-Report $st $conn)
     }
     $st.LastCheck = [DateTime]::UtcNow
     return @{ State = 'ok'; Copied = $n }
@@ -379,6 +539,7 @@ while (-not $Status.Stop) {
     $file = Get-AccessPath $MirrorDataDir
     if (-not $file) { $Status.State = 'off'; $Status.Message = '' }
     else {
+      $state.Report = $Status.Report
       $r = Invoke-MirrorPass $state $file
       $total += $r.Copied
       if ($r.State -eq 'away') {

@@ -53,7 +53,7 @@
         if (l && (ev.by === l.soeid || isLead(ev.by))) Object.assign(l, { cancelled: true, cancelledBy: ev.by })
       }
     }
-    return { weeks, orders, log, leaves: [...leaves.values()].filter((l) => !l.cancelled).sort((a, b) => a.from.localeCompare(b.from)) }
+    return { weeks, orders, log, allLeaves: [...leaves.values()], leaves: [...leaves.values()].filter((l) => !l.cancelled).sort((a, b) => a.from.localeCompare(b.from)) }
   }
   function view() {
     if (memo.events !== qm.events || memo.roster !== qm.roster) memo = { events: qm.events, roster: qm.roster, v: fold(qm.events || []) }

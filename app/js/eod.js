@@ -14,12 +14,13 @@
   const dayStart = (day) => new Date(`${day}T00:00:00`).getTime()
   const ui = () => S.ui('p:eod', () => ({ day: Q().dayOf(Date.now()) }))
 
-  function report(day, now = Date.now()) {
+  // former: also people who have left the team, for the days they handled tickets (Access copy).
+  function report(day, now = Date.now(), { former = false } = {}) {
     const v = Q().view()
     const from = dayStart(day); const to = from + DAY
     const qs = S.strike.strikeQueues(v)
     const strike = S.strike.dayCounts(day, now, v)
-    const people = qm.roster.filter((p) => p.active !== false).map((p) => {
+    const people = qm.roster.filter((p) => former || p.active !== false).map((p) => {
       const inc = v.tickets.filter((t) => Q().owner(t) === p.soeid && t.assignedAt >= from && t.assignedAt < to)
       const closed = inc.filter((t) => ['Resolved', 'Transferred'].includes(t.tag)).length
       const onHold = inc.filter((t) => t.tag === 'On Hold').length
@@ -27,7 +28,7 @@
       const sk = strike.get(p.soeid) || {}
       const sum = (k) => Object.values(sk).reduce((a, c) => a + c[k], 0)
       const pl = S.schedule ? S.schedule.planFor(p.soeid, day) : {}
-      const row = { p, inc: inc.length, closed, onHold, manual, sk, sDone: sum('done'), sMissed: sum('missed'), sPending: sum('pending'), sGiven: sum('given'), worked: !!pl.ready }
+      const row = { p, inc: inc.length, closed, onHold, manual, sk, sDone: sum('done'), sMissed: sum('missed'), sPending: sum('pending'), sGiven: sum('given'), worked: !!pl.ready && p.active !== false }
       row.total = row.inc + row.manual + row.sDone
       return row
     }).filter((r) => r.worked || r.inc || r.manual || r.sGiven)
