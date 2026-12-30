@@ -107,7 +107,7 @@
 <body>
 <main>
   <h1>Scope QM: how it reaches the team</h1>
-  <p class="sub">There is no server to deploy. The app lives in the Teams channel's Files, because the vendor can't open the team's shared drive. Everyone syncs that folder and runs their own copy. The shared drive will hold only the Access file, for reports.</p>
+  <p class="sub">There is no server to deploy. The app lives in one folder in the lead's work OneDrive, shared with the team, because the vendor can't open the team's shared drive. Everyone syncs that folder and runs their own copy. The shared drive holds only the Access file, for reports.</p>
 
   <!-- ================= Main flow ================= -->
   <div class="flow">
@@ -128,13 +128,13 @@
     </section>
 
     <div class="hand">
-      <div class="lbl">Upload to Teams</div>
+      <div class="lbl">Copy to OneDrive</div>
       <div class="arrow"></div>
       <div class="small">First time: all of it.<br>Later: <b>start.bat</b> and <b>app\</b> only.</div>
     </div>
 
     <section class="place">
-      <h2><span class="num">B</span> Teams channel → Files</h2>
+      <h2><span class="num">B</span> Shared OneDrive folder</h2>
       <div class="who">The one place the whole team works from, vendor included. Everyone needs <b>edit</b> access.</div>
       <div class="tree">
         <div class="d">Scope QM\</div>
@@ -145,6 +145,7 @@
         <div class="i2">roster.json <span class="tag lead">lead edits</span></div>
         <div class="i3 c">everyone's SOEID, name, Lead/Analyst</div>
         <div class="i2">ops.jsonl <span class="c">optional: old Scope Lite log</span></div>
+        <div class="i2">access-path.txt <span class="c">optional: where the Access file goes</span></div>
         <div class="i2 d">events\ <span class="tag auto">created automatically</span></div>
         <div class="i3">alice-LAPTOP1.jsonl</div>
         <div class="i3">vendor-REMOTE1.jsonl</div>
@@ -162,15 +163,15 @@
       <h2><span class="num">C</span> Each person's computer</h2>
       <div class="who">Same steps for everyone. Nothing to install, no admin rights.</div>
       <div class="laptop">
-        <div class="t">Alice, team laptop <span>opens Teams + shared drive</span></div>
+        <div class="t">Alice, team laptop <span>opens OneDrive + shared drive</span></div>
         <div class="io">
           <span class="w">writes</span><span>only <code>alice-LAPTOP1.jsonl</code></span>
           <span class="r">reads</span><span>every file in <code>events\</code></span>
-          <span class="a">copies</span><span>everyone's events to Access <span class="tag plan">not built yet</span></span>
+          <span class="a">copies</span><span>everyone's events to Access <span class="tag plan">test first</span></span>
         </div>
       </div>
       <div class="laptop">
-        <div class="t">Vendor, remote desktop <span>opens Teams only</span></div>
+        <div class="t">Vendor, remote desktop <span>opens OneDrive only</span></div>
         <div class="io">
           <span class="w">writes</span><span>only <code>vendor-REMOTE1.jsonl</code></span>
           <span class="r">reads</span><span>the same files, so the same queue</span>
@@ -184,7 +185,7 @@
   <div class="drop"><span>↓</span> Team laptops only, while Scope QM is running</div>
   <section class="band access">
     <div>
-      <h2><span class="num">D</span> Shared drive: the Access file <span class="tag plan">not built yet</span></h2>
+      <h2><span class="num">D</span> Shared drive: the Access file <span class="tag plan">test on a work laptop first</span></h2>
       <p>A live copy of the event files, for reports. The app never reads it, so if it breaks, the queue keeps working and the file can be rebuilt from <code>events\</code>.</p>
     </div>
     <ul>
@@ -196,23 +197,23 @@
 
   <!-- ================= Steps ================= -->
   <h2 class="head">Step by step, in order</h2>
-  <p class="sub">Go live on Teams first. Access can come later without losing anything, because it is filled from the event files, including everything from before it existed.</p>
+  <p class="sub">Go live on the shared folder first. Access can come later without losing anything, because it is filled from the event files, including everything from before it existed.</p>
   <div class="phases">
     <section class="band">
       <h3>Get it ready</h3>
       <ol>
-        <li><b>Build the package.</b> <span class="by">Developer</span><br>On the Mac, run <code>node tools/pack.mjs</code>. It writes <code>dist/Scope QM/</code>.</li>
-        <li><b>Upload it to Teams.</b> <span class="by">Lead</span><br>In the channel, open <b>Files</b> and upload the <b>Scope QM</b> folder.</li>
-        <li><b>Add the roster.</b> <span class="by">Lead</span><br>In <code>data\</code>, copy <code>roster.example.json</code> to <code>roster.json</code>. Fill in everyone, <b>including the vendor</b>.</li>
+        <li><b>Make the folder.</b> <span class="by">Lead</span><br>Call it <b>Scope QM</b>. From the repo, copy in only <code>start.bat</code>, <code>app\</code> and <code>data\</code>. On the Mac, <code>node tools/pack.mjs</code> does this.</li>
+        <li><b>Put it in your work OneDrive.</b> <span class="by">Lead</span><br>Right-click it → <b>Share</b> → company email → <b>Can edit</b>. Share with the vendor only if they may see the ticket data.</li>
+        <li><b>Add the roster.</b> <span class="by">Lead</span><br>In <code>data\</code>, copy <code>roster.example.json</code> to <code>roster.json</code>. Fill in everyone, <b>including the vendor</b>. Without it, nobody can sign in.</li>
       </ol>
     </section>
     <section class="band">
-      <h3>Try it with the vendor</h3>
+      <h3>Try it with one other person</h3>
       <ol start="4">
-        <li><b>Sync the folder.</b> <span class="by">Lead + vendor</span><br>In Files, open Scope QM and click <b>Sync</b> or <b>Add shortcut to OneDrive</b>. In File Explorer, right-click the folder and choose <b>Always keep on this device</b>.</li>
-        <li><b>Start it.</b> <span class="by">Lead + vendor</span><br>Double-click <code>start.bat</code> in the synced folder and sign in.</li>
-        <li><b>Test both ways.</b> <span class="by">Lead + vendor</span><br>Load an export. Tag a ticket on one computer and see it on the other within about a minute, then swap. The vendor also signs out of the remote desktop and back in: the folder and changes must still be there.
-          <div class="stopnote"><b>Stop here if it fails.</b> If OneDrive or <code>start.bat</code> is blocked for the vendor, ask IT before moving the team.</div></li>
+        <li><b>Sync the folder.</b> <span class="by">Lead + tester</span><br>The tester opens OneDrive in the browser → <b>Shared</b> → <b>Scope QM</b> → <b>Add shortcut to My files</b>. Then both right-click it in File Explorer → <b>Always keep on this device</b>.</li>
+        <li><b>Start it.</b> <span class="by">Lead + tester</span><br>Double-click <code>start.bat</code> in the synced folder and sign in.</li>
+        <li><b>Test both ways.</b> <span class="by">Lead + tester</span><br>Load an export. Tag a ticket on one computer and see it on the other within about a minute, then swap. If the vendor is away, test with a teammate. The vendor does the same later, and also signs out of the remote desktop and back in: everything must still be there. Until then, leave the vendor out of the schedule.
+          <div class="stopnote"><b>Stop here if it fails.</b> If OneDrive or <code>start.bat</code> is blocked, ask IT before moving the team.</div></li>
       </ol>
     </section>
     <section class="band">
@@ -228,9 +229,9 @@
       <ol start="10">
         <li><b>Pick the Access folder.</b> <span class="by">Lead</span><br>A shared drive folder where teammates can create and edit files.</li>
         <li><b>Run the Access check.</b> <span class="by">Lead</span><br>Copy <code>tools/access-probe/</code> to a work laptop. In Command Prompt there, run <code class="wrap">probe-access.bat -ShareDir "&lt;Access folder&gt;"</code> and send the report to the developer. If no driver works, ask IT for the Access Database Engine.</li>
-        <li><b>Build the live copy.</b> <span class="by">Developer</span><br>The <b>Events</b> and <b>People</b> tables, a copy to Access after each save, and a catch-up about every 30 seconds.</li>
-        <li><b>Test it on scratch data.</b> <span class="by">Developer</span><br>Two copies at once, the network cut halfway through a write, a computer that can't open the shared drive, and a rebuild from nothing.</li>
-        <li><b>Ship it.</b> <span class="by">Developer + lead</span><br>Pack again, upload <code>start.bat</code> and <code>app\</code> to Teams, and set where the Access file is. Everyone closes the window and runs <code>start.bat</code> again.</li>
+        <li><b>Test the live copy.</b> <span class="by">Lead</span><br>On the work laptop, open Command Prompt in <code>tools/access-test/</code> of the clone and run <code class="wrap">test-access.bat -ShareDir "&lt;Access folder&gt;"</code>. It uses made-up data and cleans up after itself.</li>
+        <li><b>Fix what it finds.</b> <span class="by">Developer</span><br>Send back the last lines. Go on only when every check passes.</li>
+        <li><b>Ship it.</b> <span class="by">Developer + lead</span><br>Replace <code>start.bat</code> and <code>app\</code> in the shared folder. Everyone closes the window and runs <code>start.bat</code> again. Then turn it on: in <code>data\</code>, create <code>access-path.txt</code> with one line, the Access folder.</li>
         <li><b>Check the copy.</b> <span class="by">Lead</span><br>The past history is in Access, and a ticket the vendor tags shows up there too.</li>
         <li><b>Add the reports.</b> <span class="by">Developer</span><br>Tables and saved queries for tickets, assignments, tags, shifts and leave. Ship them as in step 14.</li>
         <li><b>Look after it weekly.</b> <span class="by">Lead</span><br>Back up the Access file, then run <b>Compact &amp; Repair</b> while nobody has Scope QM or the file open.</li>
@@ -245,7 +246,7 @@
       <div class="step"><b>Change the code</b>on your Mac, in <code>app/</code>. Test with two copies on a scratch data folder.</div>
       <div class="step"><b>Commit and push</b>so the repo matches what you're about to ship.</div>
       <div class="step"><b><code>node tools/pack.mjs</code></b>rebuilds <code>dist/Scope QM/</code> from scratch.</div>
-      <div class="step stop"><b>Upload to Teams</b><code>start.bat</code> + <code>app\</code> only.<br><b>Never upload <code>data\</code>.</b> It could overwrite the roster and everyone's history.</div>
+      <div class="step stop"><b>Copy to the shared folder</b><code>start.bat</code> + <code>app\</code> only.<br><b>Never replace <code>data\</code>.</b> It could overwrite the roster and everyone's history.</div>
       <div class="step"><b>Team picks it up</b>OneDrive delivers it. Then everyone closes the window and runs <code>start.bat</code> again.</div>
     </div>
   </section>
@@ -256,7 +257,7 @@
       <h2>Every day (everyone)</h2>
       <ul>
         <li>Check that OneDrive is running and signed in.</li>
-        <li>Double-click <code>start.bat</code> in your synced Scope QM folder. Don't run it from the Teams website or the shared drive.</li>
+        <li>Double-click <code>start.bat</code> in your synced Scope QM folder. Don't run it from a browser or the shared drive.</li>
         <li>When you're done, wait until OneDrive says it's <b>up to date</b>, then close the window. Your last changes have now reached the team.</li>
       </ul>
     </section>
@@ -264,7 +265,7 @@
       <h2>Check on each kind of computer</h2>
       <ul>
         <li><code>start.bat</code> runs from the synced folder and the app opens.</li>
-        <li>A file with your name appears in <code>data\events\</code>, and others can see it in Teams.</li>
+        <li>A file with your name appears in <code>data\events\</code>, and others can see it in their folder.</li>
         <li>In PowerShell, <code class="wrap">$ExecutionContext.SessionState.LanguageMode</code> prints <code>FullLanguage</code>.</li>
         <li>The clock is right. Events are ordered by each computer's clock.</li>
       </ul>
@@ -276,7 +277,7 @@
         <li><span class="k">Wifi or OneDrive stops:</span> your changes save on your computer and upload later. The app <b>doesn't</b> say offline, so watch the OneDrive icon: you may be looking at an old queue.</li>
         <li><span class="k">Two people get the same new ticket:</span> once both sync, the earliest assignment wins everywhere.</li>
         <li><span class="k">OneDrive makes a conflict copy:</span> each event still counts once.</li>
-        <li><span class="k">Someone runs it from the shared drive:</span> their work doesn't reach the team. Everyone uses the Teams folder.</li>
+        <li><span class="k">Someone runs it from the shared drive:</span> their work doesn't reach the team. Everyone uses the shared OneDrive folder.</li>
       </ul>
     </section>
   </div>

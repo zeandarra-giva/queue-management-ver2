@@ -66,6 +66,17 @@ If starting from the share is slow, copy `start.bat` and `app\` to your own disk
 start.bat -DataDir "<team folder>\data"
 ```
 
+## Access copy, for reports (optional)
+
+Scope QM can keep a live copy of the log in an Access file, so reports can be built in Access. The event files stay the record, and the app never reads the Access file.
+
+- **Test first:** on a work laptop, run `tools\access-test\test-access.bat -ShareDir "<shared drive folder>"`. It uses made-up data and deletes it afterwards.
+- **Turn it on:** in `data\`, create `access-path.txt` with one line: a shared drive folder where teammates can create files. A `\\server\...` path is safest, because drive letters can differ between laptops. **Never a folder that Teams or OneDrive syncs**, which can corrupt an Access file. Delete `access-path.txt` to turn it off.
+- Every running copy looks for new events about every 30 seconds, and one computer copies at a time. Someone who can't open the shared drive can still use Scope QM: teammates' computers copy their events.
+- **Tables:** `Events` (one row per event; `Body` is the whole event, `AtUtc` is UTC), `People` (the roster) and `Meta` (Scope QM's own notes: leave it alone). Add your own queries, but don't edit these tables.
+- **If the file is lost or damaged,** rename it. The next copy builds a new one from the event files. Your own queries stay in the renamed file, so keep a backup.
+- The small window says whether the copy is on. If it has a problem, the queue isn't affected.
+
 ## Loading tickets and the QM reminder
 
 - **Anyone can load the ServiceNow export**, from **Import data** in the header. The header also shows everyone how fresh the data is (Healthy, Due or Stale) and who loaded it last.
@@ -116,6 +127,7 @@ Scope Lite only needed PowerShell on the host. Scope QM needs it on **every** la
 Plain HTML, CSS and JS with no build step, and a PowerShell 5.1 server that uses only what ships with Windows. Everything the team runs is in `app/` (`index.html`, `css/`, `js/`, `fonts/`, `server.ps1`); `docs/`, `tools/` and these notes stay in the repo. See `docs/CONVENTIONS.md` and `CLAUDE.md`.
 
 - Run on a Mac: `pwsh app/server.ps1 -DataDir <a scratch data folder>`. Without `-DataDir` it uses `data/` next to `start.bat`.
+- Access copy on a Mac (no driver there, so a stand-in database): `pwsh tools/access-test/test-access.ps1 -Fake tools/access-test/fake-access.ps1`.
 - Package for the team: `node tools/pack.mjs` writes `dist/Scope QM/` (`start.bat`, `app/`, and a `data/` holding only `roster.example.json`). `dist/` is gitignored.
 - Test data: copy a roster into the scratch folder first (`cp data/roster.example.json <scratch>/data/roster.json`, or your own), then run `node tools/make-test-data.mjs --into <scratch>/data`. It writes 13 weeks of made-up history as an old-style `ops.jsonl`, which the server merges like any other file, plus two exports to load in `<scratch>/data/demo-exports/`.
 - Two copies on one data folder on one Mac: start the second against a symlink to the same folder (the one-copy lock is keyed by the folder's path), on another port.

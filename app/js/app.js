@@ -73,11 +73,14 @@
   S.App = function App() {
     const ws = workspaceById(app.wsId)
     if (!ws) return html`${workspacePicker()}${S.toasts()}${S.takeOverlays()}`
-    // One UI (lead, 2026-11-27): when the server has a team roster, Scope always runs on the
-    // team's real data. A browser that isn't signed in as someone on the roster (an old
-    // sample sign-in, for example) goes to the roster sign-in instead of the prototype's
-    // sample screens. The sample screens only remain when Scope opens without the server.
+    // One UI (lead, 2026-11-27): Scope only runs on the team's real data. A browser that isn't
+    // signed in as someone on the roster (an old sample sign-in, for example) goes to the
+    // roster sign-in. With no roster yet (still loading, roster.json missing or not valid, or
+    // no server) it shows the sign-in page, which says why: never the prototype's sample
+    // tickets, which look like real ones. The session is kept, so a roster that comes back
+    // doesn't ask you to sign in again.
     if (app.session && S.qm.loadedAt && S.qm.roster.length && !S.qm.me()) { storage.set(SESSION_KEY, null); app.session = null }
+    if (!(S.schedule && S.schedule.real())) return html`${signInPage(ws)}${S.toasts()}${S.takeOverlays()}`
     if (!app.session) return html`${signInPage(ws)}${S.toasts()}${S.takeOverlays()}`
     if (!canOpen(PAGES.find((p) => p.id === S.route.page))) {
       S.route = { page: 'home', key: Date.now() }
@@ -362,6 +365,7 @@
         : loading ? html`<div class="muted small">Loading the team roster…</div>`
           : html`<div class="callout warn">${icon('alert', 16)}<span>${location.protocol === 'file:'
             ? html`<b>Scope QM needs its window to sign you in.</b> Close this tab and double-click <span class="code-chip">start.bat</span> in the team folder.`
+            : S.qm.error ? html`<b>The team roster didn't load.</b> ${S.qm.error}`
             : html`<b>No team roster in the data folder.</b> The lead copies <span class="code-chip">data\\roster.example.json</span> to <span class="code-chip">data\\roster.json</span> in the team folder, fills in the team, then reloads this page.`}</span></div>`}
         </div>
         <span class="small muted">Internal tool · authorised users only</span>

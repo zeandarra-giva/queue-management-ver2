@@ -7,6 +7,7 @@
 #   data\roster.json        the team (the lead keeps it up to date)
 #   data\events\<you>.jsonl what THIS computer did: only this computer ever writes it
 #   data\ops.jsonl          optional, read-only: the log from the single-host Scope Lite
+#   data\access-path.txt    optional: where to keep the Access copy for reports
 #
 # Reading merges every file in data\events (plus data\ops.jsonl) in time order, so every
 # computer folds the same log into the same queue. If your laptop is off or your wifi drops,
@@ -234,6 +235,23 @@ Write-Host '  Nobody else depends on this window. Close it (or press Ctrl+C) whe
 Write-Host ''
 if (-not $NoBrowser) { Start-Process $url }
 
+# ---------- Access copy, for reports ----------
+# Off unless the data folder has access-path.txt. It runs in the background of this window,
+# so a slow shared drive never holds up the app. See access-mirror.ps1.
+$Mirror = [hashtable]::Synchronized(@{ Stop = $false; State = 'off'; Message = ''; Copied = 0 })
+$MirrorPs = $null; $MirrorRun = $null; $MirrorSaid = ''
+if ($env:OS -eq 'Windows_NT') {
+  try {
+    $rs = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+    $rs.ApartmentState = [System.Threading.ApartmentState]::STA
+    $rs.Open()
+    $MirrorPs = [System.Management.Automation.PowerShell]::Create()
+    $MirrorPs.Runspace = $rs
+    [void]$MirrorPs.AddScript([System.IO.File]::ReadAllText((Join-Path $Root 'access-mirror.ps1'), $Utf8)).AddParameter('Status', $Mirror).AddParameter('MirrorDataDir', $DataDir)
+    $MirrorRun = $MirrorPs.BeginInvoke()
+  } catch { Write-Host "  Access copy couldn't start: $($_.Exception.Message)" -ForegroundColor Yellow }
+}
+
 # ---------- HTTP helpers ----------
 function Send-Response($stream, [int]$code, [string]$status, [string]$type, [byte[]]$body, [string]$extra = '') {
   if ($null -eq $body) { $body = [byte[]]@() }
@@ -300,7 +318,7 @@ function Handle($client) {
   if ($path.StartsWith('/api/') -and $req.Host -notmatch '^(127\.0\.0\.1|localhost)(:\d+)?$') { Send-Text $stream 403 'Forbidden' 'Open the app at http://127.0.0.1.'; return }
   if ($path -eq '/api/health') {
     Sync-Log
-    $h = @{ ok = $true; share = $ShareOk; files = $Files.Count; events = $MergedCount; writer = $WriterId }
+    $h = @{ ok = $true; share = $ShareOk; files = $Files.Count; events = $MergedCount; writer = $WriterId; access = $Mirror.State }
     Send-Text $stream 200 'OK' (ConvertTo-Json -InputObject $h -Compress) 'application/json; charset=utf-8'
     return
   }
@@ -404,10 +422,14 @@ try {
       } catch { $drop = $true }
       if ($drop) { try { $client.Close() } catch { }; $pending.Remove($c) }
     }
+    if ($Mirror.Message -ne $MirrorSaid) { $MirrorSaid = $Mirror.Message; if ($MirrorSaid) { Write-Host "  $MirrorSaid" -ForegroundColor DarkGray } }
     if (-not $busy) { Start-Sleep -Milliseconds 15 }
   }
 } finally {
   $listener.Stop()
+  # Let a copy to Access finish its batch rather than cutting it off.
+  $Mirror.Stop = $true
+  if ($MirrorRun) { [void]$MirrorRun.AsyncWaitHandle.WaitOne(10000) }
   try { [System.IO.File]::Delete($UrlFile) } catch { }
   try { $Lock.Dispose() } catch { }
   Write-Host 'Scope QM stopped.'

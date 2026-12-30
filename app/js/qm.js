@@ -108,7 +108,8 @@
     try {
       const [r1, r2] = await Promise.all([fetch('api/roster', { cache: 'no-store' }), fetch('api/ops', { cache: 'no-store' })])
       for (const r of [r1, r2]) if (!r.ok) throw new Error(r.status === 404 ? 'this window is an older version. Close it and double-click start.bat again' : (await r.text()) || `server answered ${r.status}`)
-      qm.roster = await r1.json()
+      // A half-filled line in roster.json (no SOEID or name yet) mustn't break the page.
+      qm.roster = (await r1.json()).filter((p) => p && p.soeid).map((p) => ({ ...p, name: String(p.name || p.soeid) }))
       if (S.useRoster) S.useRoster(qm.roster) // the real team replaces the placeholder one everywhere
       qm.events = await r2.json()
       qm.entries = fold(qm.events)
