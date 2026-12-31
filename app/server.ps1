@@ -34,12 +34,12 @@ $RosterFile = Join-Path $DataDir 'roster.json'
 $Utf8 = New-Object System.Text.UTF8Encoding $false
 $MaxBody = 1MB # an import arrives in chunks of 150 rows
 
-if (-not (Test-Path $DataDir)) {
+if (-not (Test-Path -LiteralPath $DataDir)) {
   Write-Host "Can't find the data folder: $DataDir" -ForegroundColor Red
   Write-Host 'Check that the team folder is reachable (network or VPN), then start again.' -ForegroundColor Red
   exit 1
 }
-if (-not (Test-Path $EventsDir)) { New-Item -ItemType Directory -Path $EventsDir | Out-Null }
+if (-not (Test-Path -LiteralPath $EventsDir)) { [void][System.IO.Directory]::CreateDirectory($EventsDir) }
 
 # This computer's own event file: user and machine, so one person on two laptops is two writers.
 $user = [Environment]::UserName; $machine = [Environment]::MachineName
@@ -58,7 +58,7 @@ $LockFile = Join-Path ([System.IO.Path]::GetTempPath()) "qm-lite-$key.lock"
 $Lock = $null
 try { $Lock = New-Object System.IO.FileStream($LockFile, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) } catch { $Lock = $null }
 if (-not $Lock) {
-  $running = if (Test-Path $UrlFile) { ([System.IO.File]::ReadAllText($UrlFile)).Trim() } else { '' }
+  $running = if (Test-Path -LiteralPath $UrlFile) { ([System.IO.File]::ReadAllText($UrlFile)).Trim() } else { '' }
   if ($running) {
     Write-Host "Scope QM is already running on this computer: $running" -ForegroundColor Cyan
     if (-not $NoBrowser) { Start-Process $running }
@@ -117,7 +117,7 @@ function Read-NewLines([string]$path) {
 function Sync-Log {
   try {
     $paths = New-Object 'System.Collections.Generic.List[string]'
-    if (Test-Path $LegacyFile) { $paths.Add($LegacyFile) }
+    if (Test-Path -LiteralPath $LegacyFile) { $paths.Add($LegacyFile) }
     $ev = [System.IO.Directory]::GetFiles($EventsDir, '*.jsonl')
     [Array]::Sort($ev, [System.StringComparer]::Ordinal)
     foreach ($p in $ev) { $paths.Add($p) }
@@ -167,7 +167,7 @@ function Sync-Log {
 # Resent events (same eid) are written once: remember the eids this computer has written.
 $MyEids = New-Object 'System.Collections.Generic.HashSet[string]'
 $LastAt = [int64]0
-if (Test-Path $MyFile) {
+if (Test-Path -LiteralPath $MyFile) {
   foreach ($line in [System.IO.File]::ReadAllLines($MyFile, $Utf8)) {
     $m = $EidRe.Match($line); if ($m.Success) { [void]$MyEids.Add($m.Groups[1].Value) }
     $a = $AtRe.Match($line); if ($a.Success -and [int64]$a.Groups[1].Value -gt $LastAt) { $LastAt = [int64]$a.Groups[1].Value }
@@ -192,7 +192,7 @@ function Read-Roster {
   # The leading comma keeps an empty list a list: PowerShell would otherwise return nothing ($null).
   # Off the network, the last roster we read stands in.
   try {
-    if (-not (Test-Path $RosterFile)) { if ($script:LastRoster) { return ,$script:LastRoster }; return ,@() }
+    if (-not (Test-Path -LiteralPath $RosterFile)) { if ($script:LastRoster) { return ,$script:LastRoster }; return ,@() }
     $r = [System.IO.File]::ReadAllText($RosterFile, $Utf8) | ConvertFrom-Json
   } catch {
     if ($_.Exception -is [System.IO.IOException] -and $script:LastRoster) { return ,$script:LastRoster }
@@ -230,7 +230,7 @@ Write-Host "  Open:          $url"
 Write-Host "  Team data:     $DataDir"
 Write-Host "  Team log:      $MergedCount events from $($Files.Count) file(s)"
 Write-Host "  This computer: events\$WriterId.jsonl"
-if (-not (Test-Path $RosterFile)) { Write-Host '  No roster.json in the data folder yet: copy roster.example.json, fill in the team, then reload.' -ForegroundColor Yellow }
+if (-not (Test-Path -LiteralPath $RosterFile)) { Write-Host '  No roster.json in the data folder yet: copy roster.example.json, fill in the team, then reload.' -ForegroundColor Yellow }
 Write-Host '  Nobody else depends on this window. Close it (or press Ctrl+C) when you are done.' -ForegroundColor DarkGray
 Write-Host ''
 if (-not $NoBrowser) { Start-Process $url }
@@ -412,7 +412,7 @@ function Handle($client) {
   $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar
   # Stay inside this folder, and never serve the data folder or the scripts directly.
   $blocked = ($rel -match '^(data|\.git|tools|docs)([\\/]|$)') -or $rel.EndsWith('.ps1') -or $rel.EndsWith('.bat')
-  if (-not $full.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or $blocked -or -not (Test-Path $full -PathType Leaf)) {
+  if (-not $full.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or $blocked -or -not (Test-Path -LiteralPath $full -PathType Leaf)) {
     Send-Text $stream 404 'Not Found' 'Not found.'
     return
   }
